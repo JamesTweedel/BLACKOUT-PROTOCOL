@@ -24,11 +24,41 @@ jobs:
       - name: Install root packaging dependencies
         run: npm install
 
-      - name: Install frontend dependencies
-        run: npm install --prefix artifacts/blackout-protocol
+      - name: Locate project folders and install dependencies
+        shell: pwsh
+        run: |
+          $opsFile = Get-ChildItem -Recurse -Filter "operations.ts" | Select-Object -First 1
+          if (-not $opsFile) {
+            Write-Error "operations.ts was not found anywhere in the repository. Upload your server files (operations.ts and simulation-engine.ts) to GitHub first."
+            exit 1
+          }
+          "OPS_PATH=$($opsFile.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Build Windows Installer & Portable EXE
-        run: npm run dist:win
+          $clientIndex = Get-ChildItem -Recurse -Filter "index.html" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
+          if (-not $clientIndex) {
+            Write-Error "Frontend index.html was not found anywhere in the repository. Upload your frontend source files to GitHub first."
+            exit 1
+          }
+          $clientDir = $clientIndex.Directory.FullName
+          "CLIENT_DIR=$clientDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          if (Test-Path "$clientDir\package.json") {
+            npm install --prefix "$clientDir"
+          }
+
+      - name: Compile server bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "artifacts/api-server/dist/lib" | Out-Null
+          npx esbuild "$env:OPS_PATH" --bundle --platform=node --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
+
+      - name: Compile frontend bundle
+        shell: pwsh
+        run: |
+          npx vite build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+
+      - name: Package Windows EXE
+        run: npx electron-builder --win
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
