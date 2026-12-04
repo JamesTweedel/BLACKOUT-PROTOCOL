@@ -25,13 +25,10 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install workspace and desktop dependencies
-        run: |
-          pnpm install --no-frozen-lockfile
-          pnpm add -D -w electron electron-builder esbuild
-          pnpm add -w express socket.io
+      - name: Install root desktop dependencies
+        run: pnpm install --no-frozen-lockfile
 
-      - name: Locate project folders
+      - name: Locate project folders and install frontend packages
         shell: pwsh
         run: |
           $opsFile = Get-ChildItem -Recurse -Filter "operations.ts" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
@@ -49,6 +46,10 @@ jobs:
           $clientDir = $clientIndex.Directory.FullName
           "CLIENT_DIR=$clientDir" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+          if (Test-Path "$clientDir\package.json") {
+            pnpm --dir "$clientDir" install --no-frozen-lockfile
+          }
+
       - name: Compile server bundle
         shell: pwsh
         run: |
@@ -58,7 +59,7 @@ jobs:
       - name: Compile frontend bundle
         shell: pwsh
         run: |
-          pnpm exec vite build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          pnpm --dir "$env:CLIENT_DIR" exec vite build --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
 
       - name: Package Windows EXE
         run: pnpm exec electron-builder --win
