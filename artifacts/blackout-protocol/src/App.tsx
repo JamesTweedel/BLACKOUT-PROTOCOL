@@ -1,7 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { getGetOperationConfigQueryKey, getHealthCheckQueryKey, useGetOperationConfig, useHealthCheck } from '@workspace/api-client-react';
-import type { OperationConfig, OperationRole } from '@workspace/api-client-react';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { useLocation, useParams, Route, Switch, Router as WouterRouter } from 'wouter';
 import {
@@ -15,6 +13,20 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import MissionScreen from './MissionScreen';
 import type { MissionSnapshot, ScenarioId } from './mission-types';
+
+type OperationRole = {
+  id: string;
+  name: string;
+  specialty: string;
+  capability: string;
+};
+
+type OperationConfig = {
+  minimumPlayers: number;
+  maximumPlayers: number;
+  roomCodeLength: number;
+  roles: OperationRole[];
+};
 
 type Player = { id: string; name: string; roleId: string | null; connected: boolean; isHost: boolean };
 type RoomState = {
@@ -97,8 +109,25 @@ function GameProvider({ children }: { children: ReactNode }) {
   const [serverUrl, setServerUrlState] = useState<string>(
     () => localStorage.getItem(SERVER_URL_KEY) || window.location.origin
   );
-  const { data: config, isLoading: configLoading, isError: configError } = useGetOperationConfig();
-  const { data: health, isLoading: healthLoading, isError: healthError } = useHealthCheck();
+
+  const { data: config, isLoading: configLoading, isError: configError } = useQuery<OperationConfig>({
+    queryKey: ['operation-config', serverUrl],
+    queryFn: async () => {
+      const res = await fetch(`${serverUrl}/api/operation/config`);
+      if (!res.ok) throw new Error('Failed to fetch operation config');
+      return res.json();
+    },
+  });
+
+  const { data: health, isLoading: healthLoading, isError: healthError } = useQuery<HealthResponse>({
+    queryKey: ['health-check', serverUrl],
+    queryFn: async () => {
+      const res = await fetch(`${serverUrl}/api/healthz`);
+      if (!res.ok) throw new Error('Failed to fetch health');
+      return res.json();
+    },
+  });
+
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [room, setRoom] = useState<RoomState | null>(null);
@@ -310,7 +339,7 @@ function GameProvider({ children }: { children: ReactNode }) {
       config,
       configLoading,
       configError,
-      health: health as HealthResponse | undefined,
+      health,
       healthLoading,
       healthError,
       restoringSession,
@@ -352,12 +381,12 @@ function Wordmark() {
 
 function TopBar() {
   const game = useGame();
-  const queryClient = useQueryClient();
+  const qc = useQueryClient();
   return <header className="topbar">
     <Wordmark />
     <div className="topbar-right">
       <span><i className={`health-dot ${game.healthError ? 'off' : ''}`} />{game.healthLoading ? 'CHECKING UPLINK' : game.healthError ? 'UPLINK DEGRADED' : `UPLINK ${game.health?.status?.toUpperCase() ?? 'ONLINE'}`}</span>
-      {game.healthError && <button className="text-button" data-testid="button-retry-health" onClick={() => void queryClient.invalidateQueries({ queryKey: getHealthCheckQueryKey() })}>Retry</button>}
+      {game.healthError && <button className="text-button" data-testid="button-retry-health" onClick={() => void qc.invalidateQueries({ queryKey: ['health-check'] })}>Retry</button>}
       <span className="build-label">FIELD SYSTEM / 01.08</span>
     </div>
   </header>;
@@ -366,7 +395,7 @@ function TopBar() {
 type DialogName = 'create' | 'join' | 'solo' | 'help' | 'settings' | null;
 function MainMenu() {
   const game = useGame();
-  const queryClient = useQueryClient();
+  const qc = useQueryClient();
   const [dialog, setDialog] = useState<DialogName>(null);
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('blackout-player-name') ?? '');
   const [roomCode, setRoomCode] = useState('');
@@ -419,7 +448,7 @@ function MainMenu() {
       </section>
 
       {game.configLoading && <div className="status-banner" data-testid="status-config-loading"><div className="skeleton" />Loading operation parameters</div>}
-      {game.configError && <div className="status-banner error" data-testid="status-config-error"><ShieldAlert size={15} />Operation parameters unavailable.<button className="text-button" data-testid="button-retry-config" onClick={() => void queryClient.invalidateQueries({ queryKey: getGetOperationConfigQueryKey() })}>Retry</button></div>}
+      {game.configError && <div className="status-banner error" data-testid="status-config-error"><ShieldAlert size={15} />Operation parameters unavailable.<button className="text-button" data-testid="button-retry-config" onClick={() => void qc.invalidateQueries({ queryKey: ['operation-config'] })}>Retry</button></div>}
       <section className="action-area" aria-label="Operation setup">
         <div className="action-card">
           <Radio className="card-icon" size={19} />
@@ -680,75 +709,4 @@ function LobbyPage() {
               {game.configLoading ? <div className="loading-block"><div className="skeleton" />Loading role data</div> : roles.length ? <div className="role-list">
                 {roles.map((role: OperationRole) => {
                   const selected = self.roleId === role.id;
-                  const taken = takenRoleIds.has(role.id);
-                  return <button className={`role-option ${selected ? 'selected' : ''} ${taken ? 'taken' : ''}`} key={role.id} data-testid={`button-select-role-${role.id}`} disabled={!game.connected || !self.connected || taken || busyAction === 'select_role'} onClick={() => void runAction('select_role', { roleId: role.id })}>
-                    <div className="role-name">{role.name}<span className="role-state">{selected ? 'SELECTED' : taken ? 'ASSIGNED' : 'AVAILABLE'}</span></div>
-                    <div className="role-specialty">{role.specialty}</div><div className="role-capability">{role.capability}</div>
-                  </button>;
-                })}
-              </div> : <div className="empty-role" data-testid="status-no-roles">No response specialties are available.</div>}
-
-              {isHost && (
-                <div className="readiness" style={{ marginBottom: 12 }}>
-                  <div className="readiness-line"><span>Incident scenario</span></div>
-                  <select
-                    className="field"
-                    value={scenarioId}
-                    onChange={(e) => setScenarioId(e.target.value as ScenarioId)}
-                    disabled={!game.connected || !!busyAction}
-                  >
-                    <option value="gulf_coast_cascade">Gulf Coast // Hurricane Cascade</option>
-                    <option value="substation_intrusion">Metro Grid // Coordinated OT Intrusion</option>
-                    <option value="chemical_spill_blackout">Riverbend // Rail Derailment & Chemical Spill</option>
-                  </select>
-                </div>
-              )}
-
-              <div className="readiness">
-                <div className="readiness-line"><span>Unit readiness</span><span className={`ready-state ${canStart ? 'good' : ''}`} data-testid="status-readiness">{canStart ? 'Ready to deploy' : room.mode === 'multiplayer' && connectedPlayers < minimum ? `Awaiting ${minimum - connectedPlayers} responder${minimum === connectedPlayers + 1 ? '' : 's'}` : 'Awaiting unit lead'}</span></div>
-                <div className="readiness-bar" aria-label={`${connectedPlayers} of ${room.capacity} positions connected`}>{Array.from({ length: room.capacity }, (_, i) => <i key={i} className={i < connectedPlayers ? 'filled' : ''} />)}</div>
-              </div>
-              <div className="lobby-actions">
-                <button className="danger-button" data-testid="button-leave-room" onClick={() => void runAction('leave_room')} disabled={!!busyAction}><ArrowLeft size={14} />Leave channel</button>
-                {isHost && <button className="primary-button" data-testid="button-start-operation" onClick={() => void runAction('start_operation', { scenarioId })} disabled={!canStart || !!busyAction || !game.connected}><ShieldCheck size={15} />{busyAction === 'start_operation' ? 'Requesting start…' : 'Begin operation'}<ChevronRight size={15} /></button>}
-              </div>
-            </div>
-          </section>
-        </div>
-        <footer className="lobby-footer"><span>Awaiting host authorization to begin</span><span>Channel {room.roomCode} / {room.mode.toUpperCase()}</span></footer>
-      </div>
-    </div>
-  </main>;
-}
-
-function NoRoomPage() {
-  const [, setLocation] = useLocation();
-  const game = useGame();
-  return <main className="command-shell lobby-shell"><div className="gridwash" /><div className="shell-inner"><TopBar />
-    <div className="loading-block" style={{ paddingTop: 100 }}><ShieldAlert size={24} color="#df525b" style={{ margin: '0 auto 18px' }} />
-      <div data-testid="status-room-missing">{game.connected ? 'This response channel is unavailable.' : 'Waiting for command link to reconnect…'}</div>
-      {game.connected && <button className="secondary-button" style={{ marginTop: 22 }} data-testid="button-return-menu" onClick={() => { game.clearSession(); setLocation('/'); }}><ArrowLeft size={14} />Return to command</button>}
-      {!game.connected && <button className="secondary-button" style={{ marginTop: 22 }} data-testid="button-return-menu" onClick={() => { game.clearSession(); setLocation('/'); }}>Return to command</button>}
-    </div></div></main>;
-}
-
-function RoutedErrorBoundary({ children }: { children: ReactNode }) {
-  const [location] = useLocation();
-  return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
-}
-
-function Router() {
-  return <RoutedErrorBoundary><Switch>
-    <Route path="/" component={MainMenu} />
-    <Route path="/lobby/:roomCode" component={LobbyPage} />
-    <Route component={NotFound} />
-  </Switch></RoutedErrorBoundary>;
-}
-
-function App() {
-  return <QueryClientProvider client={queryClient}>
-    <TooltipProvider><GameProvider><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Router /></WouterRouter></GameProvider><Toaster /></TooltipProvider>
-  </QueryClientProvider>;
-}
-
-export default App;
+                  const taken = takenRoleIds.has(role
