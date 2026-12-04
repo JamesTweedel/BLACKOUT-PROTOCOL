@@ -41,12 +41,18 @@ jobs:
       - name: Locate project folders and install frontend packages
         shell: pwsh
         run: |
-          $opsFile = Get-ChildItem -Recurse -Filter "operations.ts" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
-          if (-not $opsFile) {
-            Write-Error "operations.ts was not found in the repository."
+          $simFile = Get-ChildItem -Recurse -Filter "simulation-engine.ts" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
+          if (-not $simFile) {
+            Write-Error "simulation-engine.ts was not found in the repository."
             exit 1
           }
-          "OPS_PATH=$($opsFile.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $opsPath = Join-Path $simFile.Directory.FullName "operations.ts"
+          if (-not (Test-Path $opsPath)) {
+            Write-Error "operations.ts was not found next to simulation-engine.ts at $opsPath"
+            exit 1
+          }
+          Write-Host "Using server entry: $opsPath"
+          "OPS_PATH=$opsPath" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           $clientIndex = Get-ChildItem -Recurse -Filter "index.html" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
           if (-not $clientIndex) {
@@ -54,6 +60,7 @@ jobs:
             exit 1
           }
           $clientDir = $clientIndex.Directory.FullName
+          Write-Host "Using client directory: $clientDir"
           "CLIENT_DIR=$clientDir" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           if (Test-Path "$clientDir\package.json") {
