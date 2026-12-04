@@ -25,16 +25,14 @@ jobs:
         with:
           node-version: 20
 
-      - name: Normalize workspace catalog entries
+      - name: Normalize package.json references
         shell: pwsh
         run: |
           Get-ChildItem -Recurse -Filter "package.json" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | ForEach-Object {
-            $content = Get-Content $_.FullName -Raw
-            if ($content -match '"catalog:[^"]*"') {
-              $updated = $content -replace '"catalog:[^"]*"', '"*"'
-              Set-Content -Path $_.FullName -Value $updated -NoNewline
-              Write-Host "Normalized catalog versions in $($_.FullName)"
-            }
+            $lines = Get-Content $_.FullName | Where-Object { $_ -notmatch '"workspace:\*"' }
+            $content = ($lines -join "`n") -replace ',(\s*[}\]])', '$1'
+            $content = $content -replace '"catalog:[^"]*"', '"*"'
+            Set-Content -Path $_.FullName -Value $content -NoNewline
           }
 
       - name: Install root desktop dependencies
@@ -71,6 +69,7 @@ jobs:
       - name: Compile frontend bundle
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path "artifacts/blackout-protocol/dist" | Out-Null
           pnpm --dir "$env:CLIENT_DIR" exec vite build --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
 
       - name: Package Windows EXE
