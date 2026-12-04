@@ -17,48 +17,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'pnpm'
 
-      - name: Install root packaging dependencies
-        run: npm install
+      - name: Install workspace and desktop dependencies
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm add -D -w electron electron-builder esbuild
+          pnpm add -w express socket.io
 
-      - name: Locate project folders and install dependencies
+      - name: Locate project folders
         shell: pwsh
         run: |
-          $opsFile = Get-ChildItem -Recurse -Filter "operations.ts" | Select-Object -First 1
+          $opsFile = Get-ChildItem -Recurse -Filter "operations.ts" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
           if (-not $opsFile) {
-            Write-Error "operations.ts was not found anywhere in the repository. Upload your server files (operations.ts and simulation-engine.ts) to GitHub first."
+            Write-Error "operations.ts was not found in the repository."
             exit 1
           }
           "OPS_PATH=$($opsFile.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           $clientIndex = Get-ChildItem -Recurse -Filter "index.html" | Where-Object { $_.FullName -notmatch "node_modules|dist|release" } | Select-Object -First 1
           if (-not $clientIndex) {
-            Write-Error "Frontend index.html was not found anywhere in the repository. Upload your frontend source files to GitHub first."
+            Write-Error "Frontend index.html was not found in the repository."
             exit 1
           }
           $clientDir = $clientIndex.Directory.FullName
           "CLIENT_DIR=$clientDir" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-          if (Test-Path "$clientDir\package.json") {
-            npm install --prefix "$clientDir"
-          }
-
       - name: Compile server bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "artifacts/api-server/dist/lib" | Out-Null
-          npx esbuild "$env:OPS_PATH" --bundle --platform=node --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
+          pnpm exec esbuild "$env:OPS_PATH" --bundle --platform=node --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
 
       - name: Compile frontend bundle
         shell: pwsh
         run: |
-          npx vite build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          pnpm exec vite build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
 
       - name: Package Windows EXE
-        run: npx electron-builder --win
+        run: pnpm exec electron-builder --win
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
