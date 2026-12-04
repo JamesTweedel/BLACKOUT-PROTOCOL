@@ -9,10 +9,10 @@ import {
   Copy, DoorOpen, Info, LockKeyhole, Radio, Settings2, ShieldAlert, ShieldCheck,
   Signal, Users, X, Zap,
 } from 'lucide-react';
-import { ErrorBoundary } from '@/components/error-boundary';
-import { Toaster } from '@/components/ui/toaster';
-import { TooltipProvider } from '@/components/ui/tooltip';
-import NotFound from '@/pages/not-found';
+import { ErrorBoundary } from './components/error-boundary';
+import { Toaster } from './components/ui/toaster';
+import { TooltipProvider } from './components/ui/tooltip';
+import NotFound from './pages/not-found';
 import MissionScreen from './MissionScreen';
 import type { MissionSnapshot } from './mission-types';
 
