@@ -50,6 +50,13 @@ function NotFound() {
     </div>
   );
 }
+function TooltipProvider({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}
+
+function Toaster() {
+  return null;
+}
 import type { MissionSnapshot } from './mission-types';
 
 type Player = { id: string; name: string; roleId: string | null; connected: boolean; isHost: boolean };
