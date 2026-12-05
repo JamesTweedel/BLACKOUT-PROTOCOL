@@ -13,6 +13,7 @@ jobs:
       matrix:
         os: [windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -71,16 +72,21 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "artifacts/api-server/dist/lib" | Out-Null
-          pnpm exec esbuild "$env:OPS_PATH" --bundle --platform=node --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
+          node "node_modules/esbuild/bin/esbuild" "$env:OPS_PATH" --bundle --platform=node --packages=external --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile frontend bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "artifacts/blackout-protocol/dist" | Out-Null
-          pnpm --dir "$env:CLIENT_DIR" exec vite build --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          node "$env:CLIENT_DIR/node_modules/vite/bin/vite.js" build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows EXE
-        run: pnpm exec electron-builder --win
+        shell: pwsh
+        run: |
+          node "node_modules/electron-builder/cli.js" --win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
