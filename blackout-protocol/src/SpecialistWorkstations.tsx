@@ -1071,8 +1071,6 @@ export function StrategistWorkstation({
                 type="number"
                 min="0"
                 value={shelterCount}
-                onChange={(e) => setShelterCount(
-                  value={shelterCount}
                 onChange={(e) => setShelterCount(e.target.value)}
                 placeholder="49"
                 disabled={disabled}
