@@ -1212,4 +1212,17 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
   mission.crisis.commsStatus = commsRestored ? 'restored' : !sim.cyber.telemetrySpoofActive ? 'contained' : 'compromised';
   mission.crisis.evacuationStatus = evacComplete
     ? 'complete'
-    : sim.command.reconciledEvacuees > 0 || Object.values
+    : sim.command.reconciledEvacuees > 0 || Object.values(sim.command.units).some((u) => u.status !== 'STAGED')
+      ? 'in_progress'
+      : 'not_started';
+  mission.crisis.floodLevel = sim.cyber.telemetrySpoofActive ? 0.85 : sim.command.floodStageFt;
+
+  const done = [hospitalPowered, waterSafe, commsRestored, evacComplete].filter(Boolean).length;
+  mission.crisis.objectivesCompleted = done;
+
+  if (done === 4 && mission.phase !== 'complete') {
+    mission.phase = 'complete';
+    mission.score = Math.max(500, 1000 + mission.remainingSeconds);
+    appendEvent(mission, 'SYSTEM', 'info', `ALL 4 CRITICAL INFRASTRUCTURE DOMAINS SECURED. Final Score: ${mission.score}.`);
+  }
+}
