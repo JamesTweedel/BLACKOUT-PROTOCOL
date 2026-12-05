@@ -1066,7 +1066,7 @@ export function StrategistWorkstation({
                 disabled={disabled}
               />
             </label>
-            </label>
+            <label>
               Total shelter intake log
               <input
                 type="number"
