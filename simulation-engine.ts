@@ -1230,6 +1230,38 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
 // ============================================================================
 // COMPATIBILITY ADAPTERS FOR operations.ts
 // ============================================================================
+function buildWrapper(session: any): MissionSnapshot {
+  if (!session.simulation) {
+    session.simulation = createInitialMission().simulation;
+  }
+  if (typeof session.simulation.tickCount !== 'number') {
+    session.simulation.tickCount = typeof session.tickCount === 'number' ? session.tickCount : 0;
+  }
+  return {
+    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
+    title: session.title ?? 'GULF COAST CASCADE',
+    briefing: session.briefing ?? '',
+    phase: session.phase ?? 'active',
+    remainingSeconds: typeof session.remainingSeconds === 'number' ? session.remainingSeconds : 1200,
+    score: typeof session.score === 'number' ? session.score : 1000,
+    tickCount: typeof session.tickCount === 'number' ? session.tickCount : session.simulation.tickCount,
+    crisis: session.crisis,
+    simulation: session.simulation,
+    events: Array.isArray(session.events) ? session.events : [],
+  } as MissionSnapshot & { tickCount: number };
+}
+
+function syncBack(session: any, wrapper: any): void {
+  session.crisis = wrapper.crisis;
+  session.phase = wrapper.phase;
+  session.score = wrapper.score;
+  session.events = wrapper.events;
+  session.tickCount = wrapper.tickCount ?? wrapper.simulation?.tickCount ?? 0;
+  if (typeof wrapper.remainingSeconds === 'number') {
+    session.remainingSeconds = wrapper.remainingSeconds;
+  }
+}
+
 export function createInitialSimulationState(): SimulationState {
   return createInitialMission().simulation;
 }
@@ -1241,59 +1273,22 @@ export function executeSimOperation(
   operation: string,
   params: Record<string, unknown> = {},
 ): CommandResult {
-  const wrapper: MissionSnapshot = {
-    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
-    title: session.title ?? 'GULF COAST CASCADE',
-    briefing: session.briefing ?? '',
-    phase: session.phase ?? 'active',
-    remainingSeconds: session.remainingSeconds ?? 1200,
-    score: session.score ?? 1000,
-    crisis: session.crisis,
-    simulation: session.simulation,
-    events: session.events ?? [],
-  };
+  const wrapper = buildWrapper(session);
   const result = applySimulationCommand(wrapper, workstation, targetId, operation, params);
-  session.crisis = wrapper.crisis;
-  session.phase = wrapper.phase;
-  session.score = wrapper.score;
-  session.events = wrapper.events;
+  syncBack(session, wrapper);
   return result;
 }
 
 export function tickSimulation(session: any): void {
-  const wrapper: MissionSnapshot = {
-    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
-    title: session.title ?? 'GULF COAST CASCADE',
-    briefing: session.briefing ?? '',
-    phase: session.phase ?? 'active',
-    remainingSeconds: session.remainingSeconds ?? 1200,
-    score: session.score ?? 1000,
-    crisis: session.crisis,
-    simulation: session.simulation,
-    events: session.events ?? [],
-  };
+  if (!session || !session.simulation) return;
+  const wrapper = buildWrapper(session);
   advanceSimulationTick(wrapper);
-  session.crisis = wrapper.crisis;
-  session.phase = wrapper.phase;
-  session.score = wrapper.score;
-  session.events = wrapper.events;
+  syncBack(session, wrapper);
 }
 
 export function syncCrisisFromSimulation(session: any): void {
-  const wrapper: MissionSnapshot = {
-    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
-    title: session.title ?? 'GULF COAST CASCADE',
-    briefing: session.briefing ?? '',
-    phase: session.phase ?? 'active',
-    remainingSeconds: session.remainingSeconds ?? 1200,
-    score: session.score ?? 1000,
-    crisis: session.crisis,
-    simulation: session.simulation,
-    events: session.events ?? [],
-  };
+  if (!session || !session.simulation) return;
+  const wrapper = buildWrapper(session);
   recomputeCrisisSummary(wrapper);
-  session.crisis = wrapper.crisis;
-  session.phase = wrapper.phase;
-  session.score = wrapper.score;
-  session.events = wrapper.events;
+  syncBack(session, wrapper);
 }
