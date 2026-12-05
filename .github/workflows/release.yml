@@ -116,7 +116,7 @@ jobs:
         shell: pwsh
         run: |
           $ebBin = Get-ChildItem -Path "node_modules" -Recurse -Filter "cli.js" | Where-Object { $_.FullName -match "electron-builder\\cli\.js$" } | Select-Object -First 1
-          node "$($ebBin.FullName)" --win
+          node "$($ebBin.FullName)" --win --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Release Artifacts
