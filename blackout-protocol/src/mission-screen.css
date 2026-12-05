@@ -507,7 +507,6 @@ button.mission-cell:disabled {
   letter-spacing: 0.1em;
   color: #546a79;
 }
-
 /* ==========================================================================
    SPECIALIST WORKSTATION CONSOLES (.ws-*)
    ========================================================================== */
@@ -531,7 +530,6 @@ button.mission-cell:disabled {
   font-weight: 700;
   letter-spacing: 0.06em;
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
 .ws-role-tab:hover {
@@ -543,11 +541,9 @@ button.mission-cell:disabled {
   background: rgba(0, 207, 232, 0.16);
   border-color: #00cfe8;
   color: #00cfe8;
-  box-shadow: 0 0 12px rgba(0, 207, 232, 0.18);
 }
 
-.ws-error-banner,
-.ws-feedback-banner {
+.ws-error-banner {
   margin-top: 14px;
   padding: 11px 14px;
   border-radius: 6px;
@@ -556,18 +552,9 @@ button.mission-cell:disabled {
   display: flex;
   align-items: center;
   gap: 9px;
-}
-
-.ws-error-banner {
   background: rgba(239, 68, 68, 0.14);
   border: 1px solid rgba(239, 68, 68, 0.5);
   color: #fca5a5;
-}
-
-.ws-feedback-banner.ok {
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: #6ee7b7;
 }
 
 .ws-card {
@@ -577,16 +564,40 @@ button.mission-cell:disabled {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .ws-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid #17232c;
+}
+
+.ws-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-panel-icon {
+  color: #00cfe8;
+  display: grid;
+  place-items: center;
+}
+
+.ws-panel-title {
+  font-weight: 800;
+  font-size: 0.96rem;
+  letter-spacing: 0.06em;
+  color: #f1f7fa;
+}
+
+.ws-panel-sub {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: #6f8696;
 }
 
 .ws-status-strip {
@@ -606,7 +617,7 @@ button.mission-cell:disabled {
 }
 
 .ws-readout span {
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #6f8696;
@@ -614,22 +625,26 @@ button.mission-cell:disabled {
 
 .ws-readout strong {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
 }
 
+.ws-readout.status-good strong { color: #34d399; }
+.ws-readout.status-warn strong { color: #fbbf24; }
+.ws-readout.status-bad strong { color: #f87171; }
+
 .ws-subhead {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: #00cfe8;
-  margin-top: 4px;
+  margin-top: 2px;
   padding-top: 8px;
   border-top: 1px solid #131e26;
 }
 
 .ws-note {
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   color: #9cb0bc;
   background: #081016;
   border: 1px solid #1b2832;
@@ -645,66 +660,185 @@ button.mission-cell:disabled {
 }
 
 .ws-complete {
-  padding: 16px;
+  padding: 14px 16px;
   border-radius: 6px;
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(16, 185, 129, 0.45);
   color: #6ee7b7;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   line-height: 1.5;
 }
 
+/* SOC Terminal & Packet Tap */
+.ws-pcap-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-pcap-row {
+  display: grid;
+  grid-template-columns: 65px 220px 1fr;
+  gap: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.73rem;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #060c10;
+  border: 1px solid #182631;
+}
+
+.ws-pcap-row.alert { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+.ws-pcap-row.clean { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+
+.ws-cli-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-chip-btn {
+  padding: 5px 9px;
+  border-radius: 4px;
+  border: 1px solid #243542;
+  background: #0a1218;
+  color: #93c5fd;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.ws-chip-btn:hover:not(:disabled) {
+  border-color: #00cfe8;
+  color: #ffffff;
+}
+
+.ws-chip-btn.active {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
 .ws-terminal {
-  background: #050a0e;
-  border: 1px solid #1a2c38;
+  background: #05090d;
+  border: 1px solid #1b2c38;
   border-radius: 6px;
   padding: 12px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.76rem;
-  color: #7dd3fc;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 170px;
+  gap: 8px;
+  max-height: 290px;
   overflow-y: auto;
 }
 
-.ws-terminal-line {
+.ws-term-prompt { color: #e2e8f0; }
+.ws-term-out {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  line-height: 1.45;
+}
+.tone-sys .ws-term-out { color: #7dd3fc; }
+.tone-ok .ws-term-out { color: #34d399; }
+.tone-err .ws-term-out { color: #f87171; }
+.tone-pcap .ws-term-out { color: #fbbf24; }
+
+.ws-term-form {
   display: flex;
+  align-items: center;
   gap: 8px;
-  line-height: 1.4;
+  border-top: 1px solid #13202a;
+  padding-top: 8px;
 }
 
-.ws-terminal-line.alert {
-  color: #fca5a5;
+.ws-term-caret {
+  color: #34d399;
+  font-weight: 700;
 }
 
-.ws-schematic-board {
-  background: #070e13;
-  border: 1px solid #1c2d3a;
+.ws-term-form input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+}
+
+.ws-term-form input:focus { outline: none; }
+
+/* Interactive SVG Mimic Diagrams (Power SLD & Water P&ID) */
+.ws-mimic-wrap {
+  background: #060c11;
+  border: 1px solid #1b2c38;
   border-radius: 8px;
-  padding: 14px;
+  padding: 10px;
+}
+
+.ws-mimic-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ws-mimic-svg .wire { stroke-width: 3.5; fill: none; }
+.ws-mimic-svg .wire.dead { stroke: #334155; }
+.ws-mimic-svg .wire.live { stroke: #00cfe8; }
+.ws-mimic-svg .wire.warn { stroke: #f59e0b; }
+.ws-mimic-svg .wire.fault { stroke: #ef4444; }
+.ws-mimic-svg .wire.earthed { stroke: #10b981; }
+
+.ws-mimic-svg .svg-clickable { cursor: pointer; }
+.ws-mimic-svg .brk-box { fill: #0c141a; stroke-width: 2; }
+.ws-mimic-svg .brk-box.open { stroke: #64748b; }
+.ws-mimic-svg .brk-box.closed.live { stroke: #00cfe8; fill: rgba(0, 207, 232, 0.16); }
+.ws-mimic-svg .brk-box.closed.warn { stroke: #f59e0b; fill: rgba(245, 158, 11, 0.16); }
+.ws-mimic-svg .brk-box.fault { stroke: #ef4444; fill: rgba(239, 68, 68, 0.18); }
+.ws-mimic-svg .brk-box.earthed { stroke: #10b981; fill: rgba(16, 185, 129, 0.18); }
+
+.ws-mimic-svg .gen-circle { fill: #0c141a; stroke: #475569; stroke-width: 2.5; }
+.ws-mimic-svg .gen-circle.running { stroke: #00cfe8; fill: rgba(0, 207, 232, 0.14); }
+.ws-mimic-svg .basin-box { fill: #081219; stroke: #00cfe8; stroke-width: 2; }
+
+.ws-mimic-svg .main-bus.dead { fill: #1e293b; }
+.ws-mimic-svg .main-bus.live { fill: #00cfe8; }
+
+.ws-mimic-svg .svg-brk-txt {
+  fill: #f1f5f9;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ws-mimic-svg .svg-lbl {
+  fill: #94a3b8;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+}
+
+.ws-mimic-svg .svg-lbl.fault { fill: #f87171; }
+
+.ws-synchro-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 12px;
 }
 
-.ws-bus-bar {
-  height: 10px;
-  border-radius: 5px;
-  background: #1e2d38;
-  position: relative;
-  transition: all 0.25s ease;
+.ws-synchro-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.76rem;
+  color: #cbd5e1;
 }
 
-.ws-bus-bar.energized {
-  background: #00cfe8;
-  box-shadow: 0 0 16px rgba(0, 207, 232, 0.65);
-}
-
+/* GIS Map & Shared Controls */
 .ws-map-board {
   position: relative;
-  min-height: 290px;
+  min-height: 280px;
   background: #070e13;
   border: 1px solid #1c2d3a;
   border-radius: 8px;
@@ -721,23 +855,9 @@ button.mission-cell:disabled {
   z-index: 0;
 }
 
-.ws-map-roads path {
-  fill: none;
-  stroke: #00cfe8;
-  stroke-width: 3;
-  opacity: 0.35;
-}
-
-.ws-map-roads path.blocked {
-  stroke: #ef4444;
-  stroke-dasharray: 8 6;
-  opacity: 0.6;
-}
-
-.ws-map-roads path.connector {
-  stroke: #465d6e;
-  stroke-width: 2;
-}
+.ws-map-roads path { fill: none; stroke: #00cfe8; stroke-width: 3; opacity: 0.35; }
+.ws-map-roads path.blocked { stroke: #ef4444; stroke-dasharray: 8 6; opacity: 0.6; }
+.ws-map-roads path.connector { stroke: #465d6e; stroke-width: 2; }
 
 .ws-map-grid {
   position: relative;
@@ -757,31 +877,9 @@ button.mission-cell:disabled {
   gap: 6px;
 }
 
-.ws-map-zone.is-active {
-  border-color: #00cfe8;
-  box-shadow: inset 0 0 14px rgba(0, 207, 232, 0.14);
-}
-
-.ws-map-zone.is-faulted {
-  border-color: rgba(239, 68, 68, 0.6);
-  background: rgba(239, 68, 68, 0.08);
-}
-
-.ws-map-zone span {
-  font-size: 0.65rem;
-  letter-spacing: 0.12em;
-  color: #00cfe8;
-}
-
-.ws-map-zone b {
-  font-size: 0.9rem;
-  color: #f1f7fa;
-}
-
-.ws-map-zone small {
-  font-size: 0.78rem;
-  color: #8ea4b3;
-}
+.ws-map-zone span { font-size: 0.65rem; letter-spacing: 0.12em; color: #00cfe8; }
+.ws-map-zone b { font-size: 0.9rem; color: #f1f7fa; }
+.ws-map-zone small { font-size: 0.78rem; color: #8ea4b3; }
 
 .ws-map-label {
   font-family: 'JetBrains Mono', monospace;
@@ -793,10 +891,7 @@ button.mission-cell:disabled {
   color: #34d399;
 }
 
-.ws-map-label.blocked-label {
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.35);
-}
+.ws-map-label.blocked-label { color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
 
 .ws-route-choice,
 .ws-team-bench,
@@ -804,7 +899,7 @@ button.mission-cell:disabled {
 .ws-lab-controls {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   background: #081016;
   border: 1px solid #1b2832;
   border-radius: 6px;
@@ -825,29 +920,23 @@ button.mission-cell:disabled {
   color: #9cb0bc;
 }
 
-.ws-card input,
+.ws-card input:not([type="range"]),
 .ws-card select {
   background: #0c141a;
   border: 1px solid #243542;
   border-radius: 5px;
-  padding: 8px 10px;
+  padding: 7px 9px;
   color: #f1f7fa;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.82rem;
-}
-
-.ws-card input:focus,
-.ws-card select:focus {
-  outline: none;
-  border-color: #00cfe8;
+  font-size: 0.78rem;
 }
 
 .ws-primary-action,
 .ws-secondary-action,
 .ws-route-choice button {
-  padding: 9px 14px;
+  padding: 8px 13px;
   border-radius: 6px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -858,7 +947,6 @@ button.mission-cell:disabled {
   border: 1px solid #243542;
   background: #101b23;
   color: #d7e5ee;
-  transition: all 0.15s ease;
 }
 
 .ws-primary-action {
@@ -887,10 +975,7 @@ button.mission-cell:disabled {
   color: #fca5a5;
 }
 
-.ws-card button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
+.ws-card button:disabled { opacity: 0.42; cursor: not-allowed; }
 
 .ws-event-feed {
   display: flex;
@@ -912,23 +997,10 @@ button.mission-cell:disabled {
   gap: 3px;
 }
 
-.ws-event-item.level-warning {
-  border-left-color: #f59e0b;
-}
-
-.ws-event-item.level-critical {
-  border-left-color: #ef4444;
-}
-
-.ws-event-time {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.68rem;
-  color: #6f8696;
-}
-
-.ws-event-msg {
-  color: #cbd9e2;
-}
+.ws-event-item.level-warning { border-left-color: #f59e0b; }
+.ws-event-item.level-critical { border-left-color: #ef4444; }
+.ws-event-time { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: #6f8696; }
+.ws-event-msg { color: #cbd9e2; }
 
 .ws-crew-strip {
   margin-top: 12px;
@@ -939,13 +1011,5 @@ button.mission-cell:disabled {
   gap: 6px;
 }
 
-.ws-crew-chip {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.78rem;
-  color: #cbd9e2;
-}
-
-.ws-crew-chip small {
-  color: #00cfe8;
-}
+.ws-crew-chip { display: flex; justify-content: space-between; font-size: 0.78rem; color: #cbd9e2; }
+.ws-crew-chip small { color: #00cfe8; }
