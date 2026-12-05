@@ -94,6 +94,27 @@ const queryClient = new QueryClient();
 const SESSION_KEY = 'blackout-protocol-session';
 const GameContext = createContext<GameContextValue | null>(null);
 
+function useGetOperationConfig() {
+  return useQuery({
+    queryKey: ['operationConfig'],
+    queryFn: async () => {
+      const res = await fetch('/api/operation/config');
+      if (!res.ok) throw new Error('Failed to load operation config');
+      return res.json() as Promise<{
+        minimumPlayers: number;
+        maximumPlayers: number;
+        roomCodeLength: number;
+        roles: Array<{
+          id: 'hacker' | 'engineer' | 'strategist' | 'technician';
+          name: string;
+          specialty: string;
+          capability: string;
+        }>;
+      }>;
+    },
+  });
+}
+
 function useGame() {
   const value = useContext(GameContext);
   if (!value) throw new Error('Game context unavailable');
