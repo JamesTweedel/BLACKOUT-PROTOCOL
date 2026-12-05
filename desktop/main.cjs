@@ -3,11 +3,24 @@ const path = require('node:path');
 const http = require('node:http');
 const os = require('node:os');
 const fs = require('node:fs');
-const express = require('express');
 const { Server: SocketServer } = require('socket.io');
 
 let serverInstance = null;
 let mainWindow = null;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
 
 function getLanIp() {
   const nets = os.networkInterfaces();
@@ -30,58 +43,72 @@ function resolveAppPaths() {
 
 async function startLocalServer() {
   const { distDir, opsPath } = resolveAppPaths();
-  const expressApp = express();
-  expressApp.use(express.json());
 
   let opsModule = null;
+  let opsError = null;
   try {
     if (fs.existsSync(opsPath)) {
       opsModule = require(opsPath);
     } else {
-      console.error('operations.cjs not found at:', opsPath);
+      opsError = `operations.cjs not found at ${opsPath}`;
     }
   } catch (err) {
-    console.error('Failed to load operations.cjs:', err);
+    opsError = err?.stack || String(err);
   }
 
-  expressApp.get('/api/healthz', (_req, res) => {
-    const lanIp = getLanIp();
-    const address = serverInstance?.address();
-    const port = typeof address === 'object' && address ? address.port : 4173;
-    res.json({
-      status: opsModule ? 'online' : 'degraded',
-      lanIp,
-      lanUrl: `http://${lanIp}:${port}`,
-    });
-  });
+  const httpServer = http.createServer((req, res) => {
+    const reqUrl = (req.url || '/').split('?')[0];
 
-  expressApp.get('/api/operation/config', (_req, res) => {
-    if (opsModule && typeof opsModule.getOperationConfig === 'function') {
-      res.json(opsModule.getOperationConfig());
+    if (reqUrl === '/api/healthz') {
+      const lanIp = getLanIp();
+      const addr = httpServer.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 4173;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status: opsModule ? 'online' : 'degraded',
+        lanIp,
+        lanUrl: `http://${lanIp}:${port}`,
+        opsError,
+      }));
       return;
     }
-    res.json({
-      minimumPlayers: 2,
-      maximumPlayers: 4,
-      roomCodeLength: 6,
-      roles: [],
-    });
-  });
 
-  if (fs.existsSync(distDir)) {
-    expressApp.use(express.static(distDir));
-  }
-
-  expressApp.get('*', (_req, res) => {
-    const indexHtml = path.join(distDir, 'index.html');
-    if (fs.existsSync(indexHtml)) {
-      res.sendFile(indexHtml);
-    } else {
-      res.status(500).send(`Frontend dist not found at ${indexHtml}`);
+    if (reqUrl === '/api/operation/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (opsModule && typeof opsModule.getOperationConfig === 'function') {
+        res.end(JSON.stringify(opsModule.getOperationConfig()));
+      } else {
+        res.end(JSON.stringify({
+          minimumPlayers: 2,
+          maximumPlayers: 4,
+          roomCodeLength: 6,
+          roles: [],
+        }));
+      }
+      return;
     }
+
+    // Serve static files from distDir
+    const safeRelPath = reqUrl === '/' ? 'index.html' : reqUrl.replace(/^\/+/, '');
+    let filePath = path.join(distDir, safeRelPath);
+
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(distDir, 'index.html');
+    }
+
+    if (!fs.existsSync(filePath)) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(`Missing frontend bundle at: ${filePath}\ndistDir exists: ${fs.existsSync(distDir)}`);
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const data = fs.readFileSync(filePath);
+    res.writeHead(200, { 'Content-Type': contentType });
+    res.end(data);
   });
 
-  const httpServer = http.createServer(expressApp);
   const io = new SocketServer(httpServer, {
     path: '/socket.io',
     cors: { origin: '*' },
@@ -119,8 +146,19 @@ async function createWindow() {
     },
   });
 
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
-    dialog.showErrorBox('Load Error', `Failed to load UI (${errorCode}): ${errorDescription}`);
+  // Surface any renderer crash or JS error directly on screen instead of a silent blank window
+  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 3) {
+      mainWindow.webContents.executeJavaScript(`
+        if (!document.getElementById('bp-err-banner')) {
+          const d = document.createElement('div');
+          d.id = 'bp-err-banner';
+          d.style.cssText = 'position:fixed;inset:20px;z-index:99999;background:#1a0b0e;color:#ff8a93;border:1px solid #f87171;padding:20px;font-family:monospace;white-space:pre-wrap;overflow:auto;';
+          d.textContent = ${JSON.stringify(`Renderer Error: ${message}\nSource: ${sourceId}:${line}`)};
+          document.body.appendChild(d);
+        }
+      `).catch(() => {});
+    }
   });
 
   await mainWindow.loadURL(url);
