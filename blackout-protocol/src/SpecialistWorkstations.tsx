@@ -62,9 +62,6 @@ function Readout({
   );
 }
 
-// ============================================================================
-// 1. CYBERSECURITY ANALYST (HACKER) — TRUE UNIX/SCADA SOC CLI & PCAP MONITOR
-// ============================================================================
 export function HackerWorkstation({
   crisis,
   simulation,
@@ -268,7 +265,6 @@ export function HackerWorkstation({
         </div>
       )}
 
-      {/* LIVE WIRE TAP */}
       <div className="ws-subhead">LIVE PERIMETER PACKET TAP (eth0 · BACnet/IP)</div>
       <div className="ws-pcap-strip">
         {cyber.telemetrySpoofActive ? (
@@ -288,7 +284,6 @@ export function HackerWorkstation({
         )}
       </div>
 
-      {/* INTERACTIVE SHELL */}
       <div className="ws-subhead">ROOT SOC TERMINAL (TYPE COMMANDS OR CLICK TO INSERT TEMPLATE)</div>
       <div className="ws-cli-chips">
         {[
@@ -354,9 +349,6 @@ export function HackerWorkstation({
   );
 }
 
-// ============================================================================
-// 2. POWER SYSTEMS ENGINEER — INTERACTIVE ONE-LINE MIMIC & ROTATING SYNCHROSCOPE
-// ============================================================================
 export function EngineerWorkstation({
   crisis,
   simulation,
@@ -427,15 +419,12 @@ export function EngineerWorkstation({
         </div>
       )}
 
-      {/* INTERACTIVE SVG ONE-LINE DIAGRAM */}
       <div className="ws-subhead">INTERACTIVE SUBSTATION SINGLE-LINE DIAGRAM (CLICK BREAKERS & SWITCHES DIRECTLY)</div>
       <div className="ws-mimic-wrap">
         <svg className="ws-mimic-svg" viewBox="0 0 760 310" role="img" aria-label="13.8 kV Substation Single Line Diagram">
-          {/* Utility Incoming Line */}
           <line x1="130" y1="15" x2="130" y2="55" className="wire fault" />
           <text x="145" y="30" className="svg-lbl fault">UTILITY 13.8kV IN (PH-C FAULT)</text>
 
-          {/* 52-EF1 Breaker Symbol */}
           <g
             className="svg-clickable"
             onClick={() => !disabled && cmd('52-EF1', ef1.closed ? 'OPEN_BREAKER' : 'CLOSE_BREAKER')}
@@ -445,7 +434,6 @@ export function EngineerWorkstation({
           </g>
           <line x1="130" y1="91" x2="130" y2="112" className={`wire ${ef1.closed ? 'fault' : 'dead'}`} />
 
-          {/* DS-EF1 Isolator Symbol */}
           <g
             className="svg-clickable"
             onClick={() => !disabled && cmd('DS-EF1', 'TOGGLE_DISCONNECTOR')}
@@ -457,7 +445,6 @@ export function EngineerWorkstation({
           </g>
           <line x1="130" y1="140" x2="130" y2="175" className="wire dead" />
 
-          {/* Earth Switch ES-EF1 */}
           <g
             className="svg-clickable"
             onClick={() => !disabled && cmd('ES-EF1', 'TOGGLE_EARTH_SWITCH', { apply: !power.earthSwitchClosed })}
@@ -467,7 +454,6 @@ export function EngineerWorkstation({
             <text x="43" y="159" textAnchor="middle" className="svg-brk-txt">ES-EF1</text>
           </g>
 
-          {/* Bus Tie 52-BT1 */}
           <line x1="340" y1="15" x2="340" y2="55" className={`wire ${bt1.closed ? 'warn' : 'dead'}`} />
           <text x="355" y="30" className="svg-lbl">BUS B TIE</text>
           <g
@@ -479,7 +465,6 @@ export function EngineerWorkstation({
           </g>
           <line x1="340" y1="91" x2="340" y2="175" className={`wire ${bt1.closed ? 'warn' : 'dead'}`} />
 
-          {/* Generator GEN-1 & 52-G1 */}
           <circle cx="590" cy="40" r="22" className={`gen-circle ${gen.running ? 'running' : ''}`} />
           <text x="590" y="45" textAnchor="middle" className="svg-brk-txt">G1</text>
           <text x="622" y="36" className="svg-lbl">18MW TURBINE</text>
@@ -494,11 +479,9 @@ export function EngineerWorkstation({
           </g>
           <line x1="590" y1="121" x2="590" y2="175" className={`wire ${power.busEnergized ? 'live' : 'dead'}`} />
 
-          {/* MAIN BUS A */}
           <rect x="45" y="175" width="670" height="10" rx="4" className={`main-bus ${power.busEnergized ? 'live' : 'dead'}`} />
           <text x="50" y="169" className="svg-lbl">13.8 kV MAIN BUS A ({power.busEnergized ? 'ENERGIZED' : 'DEAD'})</text>
 
-          {/* 4 Outgoing Load Feeders */}
           {feeders.map((fb, idx) => {
             const x = 115 + idx * 175;
             return (
@@ -528,7 +511,6 @@ export function EngineerWorkstation({
         </svg>
       </div>
 
-      {/* TWO-COLUMN BENCH: LEFT = LOTO & FLUKE DMM | RIGHT = ROTATING SYNCHROSCOPE */}
       <div className="ws-map-grid">
         <div className="ws-operation-step">
           <div className="ws-subhead" style={{ border: 'none', padding: 0, margin: 0 }}>LOTO & LIVE-DEAD-LIVE FLUKE DMM</div>
@@ -581,7 +563,6 @@ export function EngineerWorkstation({
           </button>
         </div>
 
-        {/* LIVE ROTATING SYNCHROSCOPE */}
         <div className="ws-operation-step">
           <div className="ws-subhead" style={{ border: 'none', padding: 0, margin: 0 }}>TURBINE GEN-1 & SYNCHROSCOPE</div>
           <div className="ws-synchro-row">
@@ -642,9 +623,6 @@ export function EngineerWorkstation({
   );
 }
 
-// ============================================================================
-// 3. WATER QUALITY TECHNICIAN — ANIMATED P&ID SCHEMATIC & QA LAB BENCH
-// ============================================================================
 export function TechnicianWorkstation({
   crisis,
   simulation,
@@ -719,7 +697,6 @@ export function TechnicianWorkstation({
         </div>
       )}
 
-      {/* INTERACTIVE SVG P&ID SCHEMATIC */}
       <div className="ws-subhead">INTERACTIVE PLANT P&ID (CLICK VALVES TO ACTUATE · TUNE PUMP VFD)</div>
       <div className="ws-mimic-wrap">
         <svg className="ws-mimic-svg" viewBox="0 0 760 210" role="img" aria-label="Water Treatment Plant P&ID">
@@ -801,7 +778,6 @@ export function TechnicianWorkstation({
         </div>
       </div>
 
-      {/* ANALYTICAL LAB & CHEMICAL BATCHING */}
       <div className="ws-map-grid">
         <div className="ws-operation-step">
           <div className="ws-subhead" style={{ border: 'none', padding: 0, margin: 0 }}>QA BENCH CALIBRATION & CUSTODY</div>
@@ -861,9 +837,6 @@ export function TechnicianWorkstation({
   );
 }
 
-// ============================================================================
-// 4. INCIDENT COMMANDER (STRATEGIST) — TACTICAL GIS & LIVE MOVING RESCUE UNITS
-// ============================================================================
 export function StrategistWorkstation({
   crisis,
   simulation,
@@ -1136,3 +1109,4 @@ export function StrategistWorkstation({
       )}
     </section>
   );
+}
