@@ -223,6 +223,7 @@ export interface MissionSnapshot {
   phase: 'active' | 'complete';
   remainingSeconds: number;
   score: number;
+  tickCount?: number;
   crisis: CrisisDomainSummary;
   simulation: SimulationState;
   events: IncidentLogEntry[];
@@ -511,6 +512,7 @@ export function createInitialMission(
     phase: 'active',
     remainingSeconds: durationSec,
     score: 1000,
+    tickCount: 0,
     crisis: {
       gridStatus: 'blackout',
       waterStatus: 'contaminated',
@@ -539,7 +541,7 @@ export function createInitialMission(
 }
 
 function formatElapsed(mission: MissionSnapshot): string {
-  const sec = mission.simulation.tickCount;
+  const sec = mission?.simulation?.tickCount ?? mission?.tickCount ?? 0;
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
@@ -551,8 +553,10 @@ function appendEvent(
   level: 'info' | 'warning' | 'critical',
   message: string,
 ): void {
+  if (!Array.isArray(mission.events)) mission.events = [];
+  const tick = mission?.simulation?.tickCount ?? mission?.tickCount ?? 0;
   mission.events.unshift({
-    id: `evt-${mission.simulation.tickCount}-${mission.events.length + 1}`,
+    id: `evt-${tick}-${mission.events.length + 1}`,
     time: formatElapsed(mission),
     domain,
     level,
@@ -573,7 +577,6 @@ function updateFeederCurrents(power: PowerSubsystemState): void {
   for (const id of feederIds) {
     const brk = power.breakers[id];
     if (power.busEnergized && brk.closed) {
-      // I = P / (sqrt(3) * V_LL * pf), pf = 0.90
       brk.currentAmps = Math.round((brk.loadMW * 1000) / (1.732 * 13.8 * 0.9));
     } else {
       brk.currentAmps = 0;
@@ -588,6 +591,7 @@ export function applySimulationCommand(
   operation: string,
   params: Record<string, unknown> = {},
 ): CommandResult {
+  if (!mission?.simulation) return { ok: false, error: 'Simulation state not initialized.' };
   const sim = mission.simulation;
 
   if (workstation === 'engineer') {
@@ -924,7 +928,6 @@ export function applySimulationCommand(
       if (chemical !== 'hypochlorite') {
         return { ok: false, error: 'WRONG REAGENT: Select 12% Sodium Hypochlorite (NaOCl) for clearwell disinfection.' };
       }
-      // 2.5 MG * 8.34 * 12.0 mg/L / 0.12 = 2085 lb
       if (Math.abs(lbs - 2085) > 65) {
         return {
           ok: false,
@@ -1077,11 +1080,11 @@ export function applySimulationCommand(
 }
 
 export function advanceSimulationTick(mission: MissionSnapshot): void {
-  if (mission.phase === 'complete') return;
+  if (!mission || !mission.simulation || mission.phase === 'complete') return;
 
-  mission.tickCount += 1;
-  mission.simulation.tickCount += 1;
-  if (mission.remainingSeconds > 0) {
+  mission.tickCount = (mission.tickCount ?? 0) + 1;
+  mission.simulation.tickCount = (mission.simulation.tickCount ?? 0) + 1;
+  if (typeof mission.remainingSeconds === 'number' && mission.remainingSeconds > 0) {
     mission.remainingSeconds -= 1;
   }
 
@@ -1121,16 +1124,16 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
         appendEvent(mission, 'hacker', 'critical', 'ADVERSARY PIVOT: Attacker attempting secondary replay burst via edge-relay-02!');
       }
     }
-    if (sim.tickCount % 3 === 0) {
+    if (sim.simulation.tickCount % 3 === 0) {
       sim.cyber.livePacketFeed.push({
-        timestampSec: sim.tickCount,
+        timestampSec: sim.simulation.tickCount,
         srcIp: '198.51.100.24',
         dstIp: '10.24.8.12',
         protocol: 'UDP',
         dstPort: 47808,
         targetDevice: 'edge-relay-02',
-        spoofedField: `analogInput:7 = ${430 + (sim.tickCount % 9)} uS/cm (REPLAY_SEQ_DUP)`,
-        hexPayload: `81 0a 00 19 01 04 00 05 0c 0c 00 00 00 07 19 ${(sim.tickCount % 255).toString(16).padStart(2, '0')} 44 43 db 80 00`,
+        spoofedField: `analogInput:7 = ${430 + (sim.simulation.tickCount % 9)} uS/cm (REPLAY_SEQ_DUP)`,
+        hexPayload: `81 0a 00 19 01 04 00 05 0c 0c 00 00 00 07 19 ${(sim.simulation.tickCount % 255).toString(16).padStart(2, '0')} 44 43 db 80 00`,
         blocked: false,
       });
       if (sim.cyber.livePacketFeed.length > 10) {
@@ -1140,7 +1143,7 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
   }
 
   // 4. Command subsystem: rising surge hydrology & moving GPS rescue units
-  if (sim.tickCount % 15 === 0 && sim.command.floodStageFt < 4.4) {
+  if (sim.simulation.tickCount % 15 === 0 && sim.command.floodStageFt < 4.4) {
     sim.command.floodStageFt = Number((sim.command.floodStageFt + 0.02).toFixed(2));
   }
 
@@ -1196,14 +1199,16 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
 }
 
 export function recomputeCrisisSummary(mission: MissionSnapshot): void {
+  if (!mission?.simulation || !mission?.crisis) return;
   const sim = mission.simulation;
+  const tick = sim.tickCount ?? mission.tickCount ?? 0;
   const hospitalPowered = sim.power.busEnergized && sim.power.breakers['52-HOSP'].closed;
   const waterSafe = sim.water.releaseAuthorized && sim.water.valves['XV-305'].open;
   const commsRestored = !sim.cyber.telemetrySpoofActive && sim.cyber.repeatersSynchronized;
   const evacComplete = sim.command.manifestVerified && sim.command.reconciledEvacuees >= 49;
 
   if (!hospitalPowered) {
-    mission.crisis.hospitalFuelHours = Math.max(0.5, Number((6.0 - sim.tickCount / 600).toFixed(1)));
+    mission.crisis.hospitalFuelHours = Math.max(0.5, Number((6.0 - tick / 600).toFixed(1)));
   }
 
   mission.crisis.hospitalPowered = hospitalPowered;
@@ -1222,7 +1227,7 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
 
   if (done === 4 && mission.phase !== 'complete') {
     mission.phase = 'complete';
-    mission.score = Math.max(500, 1000 + mission.remainingSeconds);
+    mission.score = Math.max(500, 1000 + (mission.remainingSeconds ?? 0));
     appendEvent(mission, 'SYSTEM', 'info', `ALL 4 CRITICAL INFRASTRUCTURE DOMAINS SECURED. Final Score: ${mission.score}.`);
   }
 }
@@ -1231,8 +1236,14 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
 // COMPATIBILITY ADAPTERS FOR operations.ts
 // ============================================================================
 function buildWrapper(session: any): MissionSnapshot {
+  if (!session || typeof session !== 'object') {
+    return createInitialMission();
+  }
   if (!session.simulation) {
     session.simulation = createInitialMission().simulation;
+  }
+  if (!session.crisis) {
+    session.crisis = createInitialMission().crisis;
   }
   if (typeof session.simulation.tickCount !== 'number') {
     session.simulation.tickCount = typeof session.tickCount === 'number' ? session.tickCount : 0;
@@ -1248,10 +1259,11 @@ function buildWrapper(session: any): MissionSnapshot {
     crisis: session.crisis,
     simulation: session.simulation,
     events: Array.isArray(session.events) ? session.events : [],
-  } as MissionSnapshot & { tickCount: number };
+  };
 }
 
-function syncBack(session: any, wrapper: any): void {
+function syncBack(session: any, wrapper: MissionSnapshot): void {
+  if (!session || typeof session !== 'object') return;
   session.crisis = wrapper.crisis;
   session.phase = wrapper.phase;
   session.score = wrapper.score;
@@ -1280,14 +1292,14 @@ export function executeSimOperation(
 }
 
 export function tickSimulation(session: any): void {
-  if (!session || !session.simulation) return;
+  if (!session || typeof session !== 'object') return;
   const wrapper = buildWrapper(session);
   advanceSimulationTick(wrapper);
   syncBack(session, wrapper);
 }
 
 export function syncCrisisFromSimulation(session: any): void {
-  if (!session || !session.simulation) return;
+  if (!session || typeof session !== 'object') return;
   const wrapper = buildWrapper(session);
   recomputeCrisisSummary(wrapper);
   syncBack(session, wrapper);
