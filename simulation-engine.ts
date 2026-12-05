@@ -1,4 +1,6 @@
 export type RoleId = 'hacker' | 'engineer' | 'strategist' | 'technician';
+export type SimRole = RoleId;
+export type ScenarioId = 'gulf_coast_cascade' | 'substation_intrusion' | 'chemical_spill_blackout';
 
 export type BreakerId =
   | '52-EF1'
@@ -189,49 +191,15 @@ export interface CommandSubsystemState {
 }
 
 export interface SimulationState {
+  scenarioId: ScenarioId;
+  paused: boolean;
   tickCount: number;
+  elapsedSec: number;
+  maxDurationSec: number;
   power: PowerSubsystemState;
   water: WaterSubsystemState;
   cyber: CyberSubsystemState;
   command: CommandSubsystemState;
-}
-
-export interface CrisisDomainSummary {
-  gridStatus: 'blackout' | 'islanded' | 'synchronized';
-  waterStatus: 'contaminated' | 'bypass_active' | 'safe';
-  commsStatus: 'compromised' | 'contained' | 'restored';
-  evacuationStatus: 'not_started' | 'in_progress' | 'complete';
-  hospitalPowered: boolean;
-  hospitalFuelHours: number;
-  floodLevel: number;
-  objectivesCompleted: number;
-  objectivesTotal: number;
-}
-
-export interface IncidentLogEntry {
-  id: string;
-  time: string;
-  domain: RoleId | 'SYSTEM';
-  level: 'info' | 'warning' | 'critical';
-  message: string;
-}
-
-export interface MissionSnapshot {
-  scenarioId: string;
-  title: string;
-  briefing: string;
-  phase: 'active' | 'complete';
-  remainingSeconds: number;
-  score: number;
-  tickCount?: number;
-  crisis: CrisisDomainSummary;
-  simulation: SimulationState;
-  events: IncidentLogEntry[];
-}
-
-export interface CommandResult {
-  ok: boolean;
-  error?: string;
 }
 
 const WAYPOINTS: Record<string, { lat: number; lon: number }> = {
@@ -242,10 +210,15 @@ const WAYPOINTS: Record<string, { lat: number; lon: number }> = {
   NORTH_RIDGE_SHELTER: { lat: 29.7544, lon: -91.1912 },
 };
 
-export function createInitialMission(
-  scenarioId = 'gulf_coast_cascade',
-  durationSec = 1200,
-): MissionSnapshot {
+function formatTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function createInitialSimulationState(
+  scenarioId: ScenarioId = 'gulf_coast_cascade',
+): SimulationState {
   const breakers: Record<BreakerId, BreakerState> = {
     '52-EF1': {
       id: '52-EF1',
@@ -333,8 +306,12 @@ export function createInitialMission(
     },
   };
 
-  const simulation: SimulationState = {
+  return {
+    scenarioId,
+    paused: false,
     tickCount: 0,
+    elapsedSec: 0,
+    maxDurationSec: 1200,
     power: {
       busEnergized: false,
       busVoltageKV: 0,
@@ -503,68 +480,6 @@ export function createInitialMission(
       ],
     },
   };
-
-  const mission: MissionSnapshot = {
-    scenarioId,
-    title: 'GULF COAST CASCADE',
-    briefing:
-      'Category 4 storm surge has overwhelmed coastal defenses. Utility power is unstable, raw water intake is suspected of saltwater intrusion, flood telemetry shows conflicting sensor readings, and low-lying neighborhoods require coordinated evacuation.',
-    phase: 'active',
-    remainingSeconds: durationSec,
-    score: 1000,
-    tickCount: 0,
-    crisis: {
-      gridStatus: 'blackout',
-      waterStatus: 'contaminated',
-      commsStatus: 'compromised',
-      evacuationStatus: 'not_started',
-      hospitalPowered: false,
-      hospitalFuelHours: 6.0,
-      floodLevel: 0.85,
-      objectivesCompleted: 0,
-      objectivesTotal: 4,
-    },
-    simulation,
-    events: [
-      {
-        id: 'evt-0',
-        time: '00:00',
-        domain: 'SYSTEM',
-        level: 'critical',
-        message: 'INCIDENT INITIATED: Utility feeder faulted, water intake alarm active, and flood gauge telemetry out of sync.',
-      },
-    ],
-  };
-
-  recomputeCrisisSummary(mission);
-  return mission;
-}
-
-function formatElapsed(mission: MissionSnapshot): string {
-  const sec = mission?.simulation?.tickCount ?? mission?.tickCount ?? 0;
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function appendEvent(
-  mission: MissionSnapshot,
-  domain: RoleId | 'SYSTEM',
-  level: 'info' | 'warning' | 'critical',
-  message: string,
-): void {
-  if (!Array.isArray(mission.events)) mission.events = [];
-  const tick = mission?.simulation?.tickCount ?? mission?.tickCount ?? 0;
-  mission.events.unshift({
-    id: `evt-${tick}-${mission.events.length + 1}`,
-    time: formatElapsed(mission),
-    domain,
-    level,
-    message,
-  });
-  if (mission.events.length > 40) {
-    mission.events.length = 40;
-  }
 }
 
 function computeArmedFeederLoadMW(power: PowerSubsystemState): number {
@@ -584,15 +499,17 @@ function updateFeederCurrents(power: PowerSubsystemState): void {
   }
 }
 
-export function applySimulationCommand(
-  mission: MissionSnapshot,
-  workstation: RoleId,
-  targetId: string,
-  operation: string,
-  params: Record<string, unknown> = {},
-): CommandResult {
-  if (!mission?.simulation) return { ok: false, error: 'Simulation state not initialized.' };
-  const sim = mission.simulation;
+export function executeSimOperation(
+  sim: SimulationState,
+  payload: {
+    workstation: SimRole;
+    targetId: string;
+    operation: string;
+    params?: Record<string, unknown>;
+  },
+): { ok: boolean; message?: string } {
+  const { workstation, targetId, operation } = payload;
+  const params = payload.params ?? {};
 
   if (workstation === 'engineer') {
     const p = sim.power;
@@ -600,8 +517,8 @@ export function applySimulationCommand(
 
     if (operation === 'OPEN_BREAKER') {
       const brk = p.breakers[targetId as BreakerId];
-      if (!brk) return { ok: false, error: `Unknown breaker ${targetId}.` };
-      if (!brk.closed) return { ok: false, error: `${brk.id} is already open.` };
+      if (!brk) return { ok: false, message: `Unknown breaker ${targetId}.` };
+      if (!brk.closed) return { ok: false, message: `${brk.id} is already open.` };
       if (targetId === '52-EF1' && brk.faulted) {
         brk.faulted = false;
         brk.faultCode = null;
@@ -618,61 +535,54 @@ export function applySimulationCommand(
         gen.outputMVAR = 0;
       }
       updateFeederCurrents(p);
-      appendEvent(mission, 'engineer', 'info', `Breaker ${brk.id} (${brk.label}) opened.`);
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
     if (operation === 'TOGGLE_DISCONNECTOR') {
       if (p.breakers['52-EF1'].closed) {
-        return { ok: false, error: 'INTERLOCK BLOCK: Cannot rack out isolator DS-EF1 while 52-EF1 is closed under load.' };
+        return { ok: false, message: 'INTERLOCK BLOCK: Cannot rack out isolator DS-EF1 while 52-EF1 is closed under load.' };
       }
       if (p.lotoApplied) {
-        return { ok: false, error: 'LOTO LOCKOUT: Remove LOTO padlock before operating DS-EF1.' };
+        return { ok: false, message: 'LOTO LOCKOUT: Remove LOTO padlock before operating DS-EF1.' };
       }
       p.disconnectorOpen = !p.disconnectorOpen;
-      appendEvent(mission, 'engineer', 'info', `Isolator DS-EF1 ${p.disconnectorOpen ? 'racked open' : 'closed'}.`);
       return { ok: true };
     }
 
     if (operation === 'TOGGLE_LOTO') {
       if (p.breakers['52-EF1'].closed || p.breakers['52-BT1'].closed) {
-        return { ok: false, error: 'SAFETY INTERLOCK: Open 52-EF1 and Bus Tie 52-BT1 before applying LOTO.' };
+        return { ok: false, message: 'SAFETY INTERLOCK: Open 52-EF1 and Bus Tie 52-BT1 before applying LOTO.' };
       }
       if (!p.disconnectorOpen) {
-        return { ok: false, error: 'ISOLATION INTERLOCK: Rack open visible isolator DS-EF1 before applying LOTO.' };
+        return { ok: false, message: 'ISOLATION INTERLOCK: Rack open visible isolator DS-EF1 before applying LOTO.' };
       }
       p.lotoApplied = !p.lotoApplied;
-      appendEvent(mission, 'engineer', 'info', `LOTO padlock & tag ${p.lotoApplied ? 'APPLIED' : 'REMOVED'} on EF-1 cubicle.`);
       return { ok: true };
     }
 
     if (operation === 'PROVE_METER') {
       if (!p.lotoApplied) {
-        return { ok: false, error: 'NFPA 70E PROTOCOL: Apply LOTO before starting Live-Dead-Live verification.' };
+        return { ok: false, message: 'NFPA 70E PROTOCOL: Apply LOTO before starting Live-Dead-Live verification.' };
       }
       const phasesDone = ['A', 'B', 'C'].every((ph) => p.phaseReadingsVac[ph as 'A' | 'B' | 'C'] !== undefined);
       if (!p.meterProvedBefore) {
         p.meterProvedBefore = true;
-        appendEvent(mission, 'engineer', 'info', 'Fluke 87V DMM proved on 120 VAC known live source.');
       } else if (phasesDone) {
         p.meterProvedAfter = true;
-        appendEvent(mission, 'engineer', 'info', 'Fluke 87V DMM re-proved post-test (Live-Dead-Live complete).');
       } else {
-        return { ok: false, error: 'Test Phases A, B, and C before performing post-test DMM re-prove.' };
+        return { ok: false, message: 'Test Phases A, B, and C before performing post-test DMM re-prove.' };
       }
       return { ok: true };
     }
 
     if (operation === 'MEASURE_PHASE') {
       if (!p.meterProvedBefore) {
-        return { ok: false, error: 'NFPA 70E VIOLATION: Prove Fluke DMM on known 120 VAC source first.' };
+        return { ok: false, message: 'NFPA 70E VIOLATION: Prove Fluke DMM on known 120 VAC source first.' };
       }
       const phase = params.phase as 'A' | 'B' | 'C';
-      if (!['A', 'B', 'C'].includes(phase)) return { ok: false, error: 'Invalid phase.' };
+      if (!['A', 'B', 'C'].includes(phase)) return { ok: false, message: 'Invalid phase.' };
       const isLive = p.breakers['52-EF1'].closed || p.breakers['52-BT1'].closed;
       p.phaseReadingsVac[phase] = isLive ? 7967.0 : 0.2;
-      appendEvent(mission, 'engineer', 'info', `Phase ${phase}-to-Ground measured: ${p.phaseReadingsVac[phase]?.toFixed(1)} VAC.`);
       return { ok: true };
     }
 
@@ -680,10 +590,9 @@ export function applySimulationCommand(
       const apply = Boolean(params.apply);
       if (apply) {
         if (!p.meterProvedAfter) {
-          return { ok: false, error: 'EARTHING INTERLOCK: Complete full Live-Dead-Live DMM verification before closing ES-EF1.' };
+          return { ok: false, message: 'EARTHING INTERLOCK: Complete full Live-Dead-Live DMM verification before closing ES-EF1.' };
         }
         p.earthSwitchClosed = true;
-        appendEvent(mission, 'engineer', 'info', 'Safety earthing switch ES-EF1 closed & grounded.');
       } else {
         p.earthSwitchClosed = false;
       }
@@ -692,23 +601,22 @@ export function applySimulationCommand(
 
     if (operation === 'LOCK_LOAD_SHEET') {
       if (!p.earthSwitchClosed) {
-        return { ok: false, error: 'Complete utility fault isolation & earthing before locking dispatch load schedule.' };
+        return { ok: false, message: 'Complete utility fault isolation & earthing before locking dispatch load schedule.' };
       }
       const demand = computeArmedFeederLoadMW(p);
       if (demand > 15) {
-        return { ok: false, error: `RESERVE VIOLATION: ${demand} MW armed exceeds 15.0 MW dispatch cap (must shed non-critical feeder 52-SH to keep >= 3 MW spinning reserve).` };
+        return { ok: false, message: `RESERVE VIOLATION: ${demand} MW armed exceeds 15.0 MW dispatch cap (must shed 52-SH to keep >= 3 MW reserve).` };
       }
       if (!p.breakers['52-HOSP'].closed || !p.breakers['52-WTP'].closed || !p.breakers['52-COMM'].closed) {
-        return { ok: false, error: 'CRITICAL LOAD MISSING: Arm 52-HOSP (8 MW), 52-WTP (5 MW), and 52-COMM (2 MW).' };
+        return { ok: false, message: 'CRITICAL LOAD MISSING: Arm 52-HOSP (8 MW), 52-WTP (5 MW), and 52-COMM (2 MW).' };
       }
       p.loadSheetLocked = true;
-      appendEvent(mission, 'engineer', 'info', 'Critical feeder load schedule locked (15.0 MW load / 3.0 MW spinning reserve).');
       return { ok: true };
     }
 
     if (operation === 'START_GENERATOR') {
       if (!p.loadSheetLocked) {
-        return { ok: false, error: 'INTERLOCK: Lock critical feeder load schedule before starting 18 MW gas turbine.' };
+        return { ok: false, message: 'INTERLOCK: Lock critical feeder load schedule before starting 18 MW gas turbine.' };
       }
       gen.running = true;
       gen.governorRpm = 3564;
@@ -716,12 +624,11 @@ export function applySimulationCommand(
       gen.voltagePu = 0.94;
       gen.phaseAngleDeg = 48;
       gen.slipHz = Number((gen.frequencyHz - 60.0).toFixed(2));
-      appendEvent(mission, 'engineer', 'info', 'Turbine GEN-1 at rated speed; synchroscope rotating. Trim governor & AVR before closing 52-G1.');
       return { ok: true };
     }
 
     if (operation === 'TUNE_GENERATOR') {
-      if (!gen.running) return { ok: false, error: 'Start GEN-1 before adjusting governor or AVR.' };
+      if (!gen.running) return { ok: false, message: 'Start GEN-1 before adjusting governor or AVR.' };
       if (typeof params.frequencyHz === 'number') {
         gen.frequencyHz = Math.max(58.0, Math.min(62.0, Number(params.frequencyHz)));
         gen.governorRpm = Math.round((gen.frequencyHz / 60.0) * 3600);
@@ -735,17 +642,15 @@ export function applySimulationCommand(
 
     if (operation === 'CLOSE_BREAKER') {
       const brk = p.breakers[targetId as BreakerId];
-      if (!brk) return { ok: false, error: `Unknown breaker ${targetId}.` };
+      if (!brk) return { ok: false, message: `Unknown breaker ${targetId}.` };
       if (brk.lockoutRemainingSec > 0) {
-        return { ok: false, error: `SEL-751 RELAY LOCKOUT ACTIVE: ${brk.relayTarget} (${brk.lockoutRemainingSec}s remaining).` };
+        return { ok: false, message: `SEL-751 RELAY LOCKOUT ACTIVE: ${brk.relayTarget} (${brk.lockoutRemainingSec}s remaining).` };
       }
-
       if (targetId === '52-EF1') {
-        return { ok: false, error: 'RELAY BLOCK: Utility feeder EF-1 has an active Phase-C ground fault (ANSI 51G).' };
+        return { ok: false, message: 'RELAY BLOCK: Utility feeder EF-1 has an active Phase-C ground fault (ANSI 51G).' };
       }
-
       if (targetId === '52-G1') {
-        if (!gen.running) return { ok: false, error: 'Start turbine GEN-1 before closing 52-G1.' };
+        if (!gen.running) return { ok: false, message: 'Start turbine GEN-1 before closing 52-G1.' };
         const freqOk = Math.abs(gen.frequencyHz - 60.0) <= 0.12;
         const voltOk = gen.voltagePu >= 0.97 && gen.voltagePu <= 1.03;
         const normAngle = ((gen.phaseAngleDeg + 540) % 360) - 180;
@@ -754,15 +659,9 @@ export function applySimulationCommand(
         if (!freqOk || !voltOk || !phaseOk) {
           brk.lockoutRemainingSec = 25;
           brk.relayTarget = 'ANSI 25 SYNC-CHECK TRIP';
-          appendEvent(
-            mission,
-            'engineer',
-            'critical',
-            `OUT-OF-PHASE TRIP ON 52-G1 (${gen.frequencyHz.toFixed(2)} Hz, ${gen.voltagePu.toFixed(2)} pu, ${normAngle.toFixed(1)}°). SEL-751 ANSI 25 lockout 25s.`,
-          );
           return {
             ok: false,
-            error: `ANSI 25 SYNC-CHECK TRIP: Out-of-window closure (${gen.frequencyHz.toFixed(2)} Hz, ${gen.voltagePu.toFixed(2)} pu, ${normAngle.toFixed(1)}°). Need 59.9–60.1 Hz, 0.97–1.03 pu, and needle within ±8° of 12 o'clock.`,
+            message: `ANSI 25 SYNC-CHECK TRIP: Out-of-window closure (${gen.frequencyHz.toFixed(2)} Hz, ${gen.voltagePu.toFixed(2)} pu, ${normAngle.toFixed(1)}°). Need 59.9–60.1 Hz, 0.97–1.03 pu, and needle within ±8° of 12 o'clock.`,
           };
         }
 
@@ -770,7 +669,7 @@ export function applySimulationCommand(
         if (demand > gen.capacityMW) {
           brk.lockoutRemainingSec = 25;
           brk.relayTarget = 'ANSI 50/51 OVERCURRENT';
-          return { ok: false, error: `OVERLOAD TRIP: ${demand} MW exceeds 18 MW turbine rating.` };
+          return { ok: false, message: `OVERLOAD TRIP: ${demand} MW exceeds 18 MW turbine rating.` };
         }
 
         brk.closed = true;
@@ -787,21 +686,18 @@ export function applySimulationCommand(
         gen.outputMW = demand;
         gen.outputMVAR = p.totalLoadMVAR;
         updateFeederCurrents(p);
-        appendEvent(mission, 'engineer', 'info', `52-G1 paralleled cleanly! 13.8 kV Main Bus A energized (${demand} MW / ${p.totalLoadMVAR} MVAR).`);
-        recomputeCrisisSummary(mission);
         return { ok: true };
       }
 
       if (p.loadSheetLocked && targetId === '52-SH') {
-        return { ok: false, error: 'Load schedule locked: South Harbor feeder 52-SH must remain shed to preserve 3 MW reserve.' };
+        return { ok: false, message: 'Load schedule locked: South Harbor feeder 52-SH must remain shed to preserve 3 MW reserve.' };
       }
       brk.closed = true;
       updateFeederCurrents(p);
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
-    return { ok: false, error: `Unsupported power operation ${operation}.` };
+    return { ok: false, message: `Unsupported power operation ${operation}.` };
   }
 
   if (workstation === 'water') {
@@ -809,21 +705,19 @@ export function applySimulationCommand(
 
     if (operation === 'SET_VALVE') {
       const valve = w.valves[targetId as 'XV-101' | 'XV-202' | 'XV-305'];
-      if (!valve) return { ok: false, error: `Unknown valve ${targetId}.` };
+      if (!valve) return { ok: false, message: `Unknown valve ${targetId}.` };
       const nextOpen = Boolean(params.open);
       if (targetId === 'XV-305' && nextOpen && !w.releaseAuthorized) {
-        return { ok: false, error: 'QC QUARANTINE LOCKOUT: Complete bench calibration, disinfection, and post-treatment assays before opening XV-305.' };
+        return { ok: false, message: 'QC QUARANTINE LOCKOUT: Complete bench calibration, disinfection, and post-treatment assays before opening XV-305.' };
       }
       valve.open = nextOpen;
-      appendEvent(mission, 'technician', 'info', `Actuated ${valve.id} (${valve.label}) -> ${valve.open ? 'OPEN' : 'CLOSED'}.`);
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
     if (operation === 'SET_PUMP') {
       const pump = w.pumps['P-204'];
       if (!w.powered) {
-        return { ok: false, error: 'NO POWER ON 52-WTP: Coordinate with Power Systems Engineer to energize Water Plant feeder.' };
+        return { ok: false, message: 'NO POWER ON 52-WTP: Coordinate with Power Systems Engineer to energize Water Plant feeder.' };
       }
       if (pump.highPressureTrip && Boolean(params.running)) {
         pump.highPressureTrip = false;
@@ -836,29 +730,26 @@ export function applySimulationCommand(
         pump.flowGpm = 0;
         pump.dischargePsi = 138;
         pump.highPressureTrip = true;
-        return { ok: false, error: 'DEAD-HEAD HIGH-PRESSURE TRIP (138 PSI): Open reservoir bypass valve XV-202 before starting P-204.' };
+        return { ok: false, message: 'DEAD-HEAD HIGH-PRESSURE TRIP (138 PSI): Open reservoir bypass valve XV-202 before starting P-204.' };
       }
       pump.running = running;
       pump.targetFlowIndex = running ? idx : 0;
       pump.actualRpm = running ? Math.round((idx / 100) * 1780) : 0;
       pump.flowGpm = running ? Math.round((idx / 100) * 1400) : 0;
       pump.dischargePsi = running ? Math.round(28 + (idx / 100) * 58) : 0;
-      appendEvent(mission, 'technician', 'info', `Pump P-204 VFD set to ${idx}% (${pump.actualRpm} RPM, ${pump.flowGpm} GPM, ${pump.dischargePsi} PSI).`);
       return { ok: true };
     }
 
     if (operation === 'PROVE_BYPASS_FLOW') {
       const pump = w.pumps['P-204'];
       if (w.valves['XV-101'].open || !w.valves['XV-202'].open) {
-        return { ok: false, error: 'HYDRAULIC LINEUP ERROR: Isolate contaminated intake XV-101 and open clean bypass XV-202 first.' };
+        return { ok: false, message: 'HYDRAULIC LINEUP ERROR: Isolate contaminated intake XV-101 and open clean bypass XV-202 first.' };
       }
       if (!pump.running || pump.targetFlowIndex < 68 || pump.targetFlowIndex > 76) {
-        return { ok: false, error: `FLOW BAND ERROR: P-204 speed index is ${pump.targetFlowIndex}% (${pump.flowGpm} GPM). Set VFD between 68% and 76%.` };
+        return { ok: false, message: `FLOW BAND ERROR: P-204 speed index is ${pump.targetFlowIndex}% (${pump.flowGpm} GPM). Set VFD between 68% and 76%.` };
       }
       w.bypassFlowVerified = true;
       w.trueRawConductivityUs = 510;
-      appendEvent(mission, 'technician', 'info', `Clean reservoir bypass proven at ${pump.flowGpm} GPM (${pump.dischargePsi} PSI). Raw conductivity stabilized at 510 uS/cm.`);
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
@@ -866,10 +757,9 @@ export function applySimulationCommand(
       const sampleId = String(params.sampleId ?? '').trim();
       const sealNumber = String(params.sealNumber ?? '').trim();
       if (sampleId.length < 4 || sealNumber.length < 4) {
-        return { ok: false, error: 'Enter valid Sample ID and Tamper Seal # (minimum 4 characters each).' };
+        return { ok: false, message: 'Enter valid Sample ID and Tamper Seal # (minimum 4 characters each).' };
       }
       w.custodyRecord = { sampleId, sealNumber, logged: true };
-      appendEvent(mission, 'technician', 'info', `Chain of custody logged: Sample ${sampleId} / Seal ${sealNumber}.`);
       return { ok: true };
     }
 
@@ -888,7 +778,7 @@ export function applySimulationCommand(
       if (!condOk || !turbOk || !phOk) {
         return {
           ok: false,
-          error: 'CALIBRATION REJECTED: Verify NIST standard values (Cond: 1413 & 12880 uS/cm, Turb: 0.0 & 20.0 NTU, pH: 4.00 & 7.00).',
+          message: 'CALIBRATION REJECTED: Verify NIST standard values (Cond: 1413 & 12880 uS/cm, Turb: 0.0 & 20.0 NTU, pH: 4.00 & 7.00).',
         };
       }
       w.calibration = {
@@ -897,13 +787,12 @@ export function applySimulationCommand(
         phCalibrated: true,
         allCalibrated: true,
       };
-      appendEvent(mission, 'technician', 'info', '2-point analytical bench calibration locked across COND-02, TURB-01, and PH-03.');
       return { ok: true };
     }
 
     if (operation === 'COLLECT_AND_ANALYZE_RAW') {
       if (!w.custodyRecord.logged || !w.calibration.allCalibrated) {
-        return { ok: false, error: 'Log sample chain-of-custody and lock 2-point instrument calibration first.' };
+        return { ok: false, message: 'Log sample chain-of-custody and lock 2-point instrument calibration first.' };
       }
       w.samples.push({
         id: w.custodyRecord.sampleId,
@@ -915,23 +804,22 @@ export function applySimulationCommand(
         ph: w.truePh,
         verifiedByTech: true,
       });
-      appendEvent(mission, 'technician', 'warning', `Bench assay ${w.custodyRecord.sampleId}: True Conductivity = ${w.trueRawConductivityUs} uS/cm (SCADA reported ${w.reportedRawConductivityUs} uS/cm).`);
       return { ok: true };
     }
 
     if (operation === 'DOSE_CHEMICAL_BATCH') {
       if (!w.bypassFlowVerified) {
-        return { ok: false, error: 'Isolate contaminated intake and prove reservoir bypass flow before dosing clearwell.' };
+        return { ok: false, message: 'Isolate contaminated intake and prove reservoir bypass flow before dosing clearwell.' };
       }
       const chemical = String(params.chemical ?? '');
       const lbs = Number(params.lbs ?? 0);
       if (chemical !== 'hypochlorite') {
-        return { ok: false, error: 'WRONG REAGENT: Select 12% Sodium Hypochlorite (NaOCl) for clearwell disinfection.' };
+        return { ok: false, message: 'WRONG REAGENT: Select 12% Sodium Hypochlorite (NaOCl) for clearwell disinfection.' };
       }
       if (Math.abs(lbs - 2085) > 65) {
         return {
           ok: false,
-          error: `DOSAGE CALCULATION ERROR (${lbs} lb): Check Plant SOP formula: Mass (lb) = (Volume_MG × 8.34 × Dose_mg/L) ÷ Solution_Fraction.`,
+          message: `DOSAGE CALCULATION ERROR (${lbs} lb): Check Plant SOP formula: Mass (lb) = (Volume_MG × 8.34 × Dose_mg/L) ÷ Solution_Fraction.`,
         };
       }
       w.chemicalType = 'hypochlorite';
@@ -939,13 +827,12 @@ export function applySimulationCommand(
       w.targetChlorineMgL = 2.4;
       w.targetTurbidityNtu = 0.22;
       w.truePh = 7.3;
-      appendEvent(mission, 'technician', 'info', `Injected ${lbs} lb 12% NaOCl into Clearwell. Residual & turbidity stabilizing...`);
       return { ok: true };
     }
 
     if (operation === 'RUN_POST_ASSAY') {
       if (w.chemicalDoseLbs === 0) {
-        return { ok: false, error: 'Inject disinfection batch before running post-treatment QA assays.' };
+        return { ok: false, message: 'Inject disinfection batch before running post-treatment QA assays.' };
       }
       const assay = String(params.assay ?? '');
       if (assay === 'turbidity') w.postAssays.turbidityRun = true;
@@ -956,16 +843,14 @@ export function applySimulationCommand(
 
     if (operation === 'SIGN_RELEASE_RECORD') {
       if (!w.postAssays.turbidityRun || !w.postAssays.conductivityRun || !w.postAssays.residualRun) {
-        return { ok: false, error: 'Complete all three post-treatment clearwell assays before signing QC release.' };
+        return { ok: false, message: 'Complete all three post-treatment clearwell assays before signing QC release.' };
       }
       w.releaseAuthorized = true;
       w.valves['XV-305'].lockedOut = false;
-      appendEvent(mission, 'technician', 'info', 'Potable water QC release signed! Municipal header XV-305 interlock cleared.');
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
-    return { ok: false, error: `Unsupported water operation ${operation}.` };
+    return { ok: false, message: `Unsupported water operation ${operation}.` };
   }
 
   if (workstation === 'cyber') {
@@ -977,7 +862,6 @@ export function applySimulationCommand(
         c.blockedPort = 47808;
         c.blockedProtocol = 'UDP';
         c.pivotCountdownSec = 30;
-        appendEvent(mission, 'hacker', 'info', 'Perimeter netfilter IOC drop rule staged for 198.51.100.24 UDP/47808.');
       }
       if (params.relayIsolated) {
         c.firewallRuleApplied = true;
@@ -987,7 +871,6 @@ export function applySimulationCommand(
         c.pivotCountdownSec = 0;
         c.livePacketFeed = c.livePacketFeed.map((p) => ({ ...p, blocked: true }));
         sim.water.reportedRawConductivityUs = sim.water.trueRawConductivityUs;
-        appendEvent(mission, 'hacker', 'info', 'edge-relay-02 quarantined; BACnet replay injection terminated across SCADA & flood gauges.');
       }
       if (params.radioConfigured) {
         c.repeaterR1Channel = 7;
@@ -995,12 +878,10 @@ export function applySimulationCommand(
         c.cipherSuite = 'AES-256';
         c.preSharedKey = 'INCIDENT-26';
         c.repeatersSynchronized = true;
-        appendEvent(mission, 'hacker', 'info', 'Dispatch Repeaters R1 & R2 synchronized on Channel 7 (AES-256-GCM / INCIDENT-26).');
       }
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
-    return { ok: false, error: `Unsupported cyber operation ${operation}.` };
+    return { ok: false, message: `Unsupported cyber operation ${operation}.` };
   }
 
   if (workstation === 'strategist') {
@@ -1008,17 +889,17 @@ export function applySimulationCommand(
 
     if (operation === 'ASSIGN_AND_DISPATCH_UNIT') {
       const unit = cmdState.units[targetId as 'UNIT-ALPHA' | 'UNIT-BRAVO'];
-      if (!unit) return { ok: false, error: `Unknown rescue unit ${targetId}.` };
+      if (!unit) return { ok: false, message: `Unknown rescue unit ${targetId}.` };
       if (unit.status !== 'STAGED') {
-        return { ok: false, error: `${unit.label} is currently ${unit.status}.` };
+        return { ok: false, message: `${unit.label} is currently ${unit.status}.` };
       }
       const routeId = String(params.routeId ?? '');
       const facilityId = String(params.facilityId ?? '');
       if (routeId === 'SOUTH_UNDERPASS') {
-        return { ok: false, error: 'ROUTE IMPASSABLE: South Harbor Underpass has 4.9 ft surge flooding. Use North Ridge Causeway.' };
+        return { ok: false, message: 'ROUTE IMPASSABLE: South Harbor Underpass has 4.9 ft surge flooding. Use North Ridge Causeway.' };
       }
       if (!['DIALYSIS_CLINIC', 'CARE_HOME', 'RESIDENTIAL_ZONE'].includes(facilityId)) {
-        return { ok: false, error: 'Select a valid evacuation facility.' };
+        return { ok: false, message: 'Select a valid evacuation facility.' };
       }
       unit.status = 'EN_ROUTE';
       unit.assignedFacilityId = facilityId;
@@ -1026,25 +907,23 @@ export function applySimulationCommand(
       unit.totalLegSec = 10;
       unit.etaSec = 10;
       cmdState.radioLog.unshift({
-        time: formatElapsed(mission),
+        time: formatTime(sim.tickCount),
         callsign: unit.id,
         message: `Copy EOC. Rolling North Ridge Causeway toward ${facilityId.replace('_', ' ')}, ETA 10s.`,
       });
-      appendEvent(mission, 'strategist', 'info', `${unit.label} dispatched via North Ridge to ${facilityId}.`);
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
     if (operation === 'ORDER_SHELTER_RETURN') {
       const unit = cmdState.units[targetId as 'UNIT-ALPHA' | 'UNIT-BRAVO'];
       if (!unit || unit.status !== 'ON_SCENE') {
-        return { ok: false, error: 'Unit must be ON_SCENE with boarded patients before ordering shelter return.' };
+        return { ok: false, message: 'Unit must be ON_SCENE with boarded patients before ordering shelter return.' };
       }
       unit.status = 'RETURNING';
       unit.totalLegSec = 10;
       unit.etaSec = 10;
       cmdState.radioLog.unshift({
-        time: formatElapsed(mission),
+        time: formatTime(sim.tickCount),
         callsign: unit.id,
         message: `Departing ${unit.assignedFacilityId} with ${unit.patientsLoaded} evacuees aboard, inbound North Ridge Shelter.`,
       });
@@ -1053,53 +932,46 @@ export function applySimulationCommand(
 
     if (operation === 'RECONCILE_EVACUATION') {
       if (!sim.cyber.repeatersSynchronized) {
-        return { ok: false, error: 'COMMS BLOCK: Dispatch repeaters must be synchronized on AES-256 before signing ICS-209 accountability.' };
+        return { ok: false, message: 'COMMS BLOCK: Dispatch repeaters must be synchronized on AES-256 before signing ICS-209 accountability.' };
       }
       if (!sim.water.releaseAuthorized) {
-        return { ok: false, error: 'SHELTER RESOURCE HOLD: Water Quality Technician must certify potable water before closing shelter intake.' };
+        return { ok: false, message: 'SHELTER RESOURCE HOLD: Water Quality Technician must certify potable water before closing shelter intake.' };
       }
       const med = Number(params.medicalCount ?? 0);
       const care = Number(params.careCount ?? 0);
       const total = Number(params.shelterCount ?? 0);
       if (cmdState.reconciledEvacuees < 49) {
-        return { ok: false, error: `Only ${cmdState.reconciledEvacuees}/49 high-priority evacuees have arrived at North Ridge Shelter.` };
+        return { ok: false, message: `Only ${cmdState.reconciledEvacuees}/49 high-priority evacuees have arrived at North Ridge Shelter.` };
       }
       if (med !== 18 || care !== 31 || total !== 49) {
-        return { ok: false, error: 'ICS-209 MANIFEST MISMATCH: Verify Dialysis Clinic (18) + Bayou Oaks Care Home (31) = 49 total evacuees.' };
+        return { ok: false, message: 'ICS-209 MANIFEST MISMATCH: Verify Dialysis Clinic (18) + Bayou Oaks Care Home (31) = 49 total evacuees.' };
       }
       cmdState.manifestVerified = true;
-      appendEvent(mission, 'strategist', 'info', 'ICS-209 Evacuation Accountability Manifest verified (49/49 evacuees sheltered).');
-      recomputeCrisisSummary(mission);
       return { ok: true };
     }
 
-    return { ok: false, error: `Unsupported command operation ${operation}.` };
+    return { ok: false, message: `Unsupported command operation ${operation}.` };
   }
 
-  return { ok: false, error: `Unknown workstation ${workstation}.` };
+  return { ok: false, message: `Unknown workstation ${workstation}.` };
 }
 
-export function advanceSimulationTick(mission: MissionSnapshot): void {
-  if (!mission || !mission.simulation || mission.phase === 'complete') return;
+export function tickSimulation(sim: SimulationState, deltaSec = 1): void {
+  if (!sim || sim.paused) return;
 
-  mission.tickCount = (mission.tickCount ?? 0) + 1;
-  mission.simulation.tickCount = (mission.simulation.tickCount ?? 0) + 1;
-  if (typeof mission.remainingSeconds === 'number' && mission.remainingSeconds > 0) {
-    mission.remainingSeconds -= 1;
-  }
-
-  const sim = mission.simulation;
+  sim.tickCount = (sim.tickCount ?? 0) + deltaSec;
+  sim.elapsedSec = (sim.elapsedSec ?? 0) + deltaSec;
 
   // 1. Power subsystem: slip-frequency synchroscope rotation & breaker relay lockouts
   for (const brk of Object.values(sim.power.breakers)) {
     if (brk.lockoutRemainingSec > 0) {
-      brk.lockoutRemainingSec -= 1;
+      brk.lockoutRemainingSec = Math.max(0, brk.lockoutRemainingSec - deltaSec);
     }
   }
   const gen = sim.power.generator;
   if (gen.running && !sim.power.breakers['52-G1'].closed) {
     gen.slipHz = Number((gen.frequencyHz - 60.0).toFixed(2));
-    const deltaDeg = gen.slipHz * 360.0;
+    const deltaDeg = gen.slipHz * 360.0 * deltaSec;
     const rawNext = ((gen.phaseAngleDeg + deltaDeg + 540) % 360) - 180;
     gen.phaseAngleDeg = Number(rawNext.toFixed(1));
   }
@@ -1118,22 +990,21 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
   // 3. Cyber subsystem: live packet stream & adversary pivot timer
   if (sim.cyber.telemetrySpoofActive) {
     if (sim.cyber.pivotCountdownSec > 0) {
-      sim.cyber.pivotCountdownSec -= 1;
+      sim.cyber.pivotCountdownSec = Math.max(0, sim.cyber.pivotCountdownSec - deltaSec);
       if (sim.cyber.pivotCountdownSec === 0 && !sim.cyber.firewallRuleApplied) {
         sim.cyber.secondaryPivotActive = true;
-        appendEvent(mission, 'hacker', 'critical', 'ADVERSARY PIVOT: Attacker attempting secondary replay burst via edge-relay-02!');
       }
     }
-    if (sim.simulation.tickCount % 3 === 0) {
+    if (sim.tickCount % 3 === 0) {
       sim.cyber.livePacketFeed.push({
-        timestampSec: sim.simulation.tickCount,
+        timestampSec: sim.tickCount,
         srcIp: '198.51.100.24',
         dstIp: '10.24.8.12',
         protocol: 'UDP',
         dstPort: 47808,
         targetDevice: 'edge-relay-02',
-        spoofedField: `analogInput:7 = ${430 + (sim.simulation.tickCount % 9)} uS/cm (REPLAY_SEQ_DUP)`,
-        hexPayload: `81 0a 00 19 01 04 00 05 0c 0c 00 00 00 07 19 ${(sim.simulation.tickCount % 255).toString(16).padStart(2, '0')} 44 43 db 80 00`,
+        spoofedField: `analogInput:7 = ${430 + (sim.tickCount % 9)} uS/cm (REPLAY_SEQ_DUP)`,
+        hexPayload: `81 0a 00 19 01 04 00 05 0c 0c 00 00 00 07 19 ${(sim.tickCount % 255).toString(16).padStart(2, '0')} 44 43 db 80 00`,
         blocked: false,
       });
       if (sim.cyber.livePacketFeed.length > 10) {
@@ -1143,13 +1014,13 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
   }
 
   // 4. Command subsystem: rising surge hydrology & moving GPS rescue units
-  if (sim.simulation.tickCount % 15 === 0 && sim.command.floodStageFt < 4.4) {
+  if (sim.tickCount % 15 === 0 && sim.command.floodStageFt < 4.4) {
     sim.command.floodStageFt = Number((sim.command.floodStageFt + 0.02).toFixed(2));
   }
 
   for (const unit of Object.values(sim.command.units)) {
     if (unit.status === 'EN_ROUTE' && unit.etaSec > 0) {
-      unit.etaSec -= 1;
+      unit.etaSec = Math.max(0, unit.etaSec - deltaSec);
       unit.fuelPct = Math.max(10, Number((unit.fuelPct - 0.3).toFixed(1)));
       const dest = WAYPOINTS[unit.assignedFacilityId ?? 'DIALYSIS_CLINIC'] ?? WAYPOINTS.DIALYSIS_CLINIC;
       const ratio = 1 - unit.etaSec / unit.totalLegSec;
@@ -1160,14 +1031,13 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
         unit.status = 'ON_SCENE';
         unit.patientsLoaded = unit.assignedFacilityId === 'DIALYSIS_CLINIC' ? 18 : unit.assignedFacilityId === 'CARE_HOME' ? 31 : 25;
         sim.command.radioLog.unshift({
-          time: formatElapsed(mission),
+          time: formatTime(sim.tickCount),
           callsign: unit.id,
           message: `On scene at ${unit.assignedFacilityId}. ${unit.patientsLoaded} evacuees loaded aboard. Ready for RTB.`,
         });
-        appendEvent(mission, 'strategist', 'info', `${unit.label} arrived on scene at ${unit.assignedFacilityId} (${unit.patientsLoaded} aboard).`);
       }
     } else if (unit.status === 'RETURNING' && unit.etaSec > 0) {
-      unit.etaSec -= 1;
+      unit.etaSec = Math.max(0, unit.etaSec - deltaSec);
       unit.fuelPct = Math.max(10, Number((unit.fuelPct - 0.3).toFixed(1)));
       const origin = WAYPOINTS[unit.assignedFacilityId ?? 'DIALYSIS_CLINIC'] ?? WAYPOINTS.DIALYSIS_CLINIC;
       const shelter = WAYPOINTS.NORTH_RIDGE_SHELTER;
@@ -1186,121 +1056,76 @@ export function advanceSimulationTick(mission: MissionSnapshot): void {
         unit.assignedFacilityId = null;
         unit.routeId = null;
         sim.command.radioLog.unshift({
-          time: formatElapsed(mission),
+          time: formatTime(sim.tickCount),
           callsign: unit.id,
           message: `Arrived North Ridge Shelter. Offloaded ${delivered} evacuees to medical triage.`,
         });
-        appendEvent(mission, 'strategist', 'info', `${unit.label} offloaded ${delivered} evacuees at North Ridge Shelter.`);
       }
     }
   }
-
-  recomputeCrisisSummary(mission);
 }
 
-export function recomputeCrisisSummary(mission: MissionSnapshot): void {
-  if (!mission?.simulation || !mission?.crisis) return;
-  const sim = mission.simulation;
-  const tick = sim.tickCount ?? mission.tickCount ?? 0;
+export function syncCrisisFromSimulation(crisis: any, sim: SimulationState): void {
+  if (!crisis || !sim) return;
+
   const hospitalPowered = sim.power.busEnergized && sim.power.breakers['52-HOSP'].closed;
   const waterSafe = sim.water.releaseAuthorized && sim.water.valves['XV-305'].open;
   const commsRestored = !sim.cyber.telemetrySpoofActive && sim.cyber.repeatersSynchronized;
   const evacComplete = sim.command.manifestVerified && sim.command.reconciledEvacuees >= 49;
 
+  crisis.hospitalPowered = hospitalPowered;
   if (!hospitalPowered) {
-    mission.crisis.hospitalFuelHours = Math.max(0.5, Number((6.0 - tick / 600).toFixed(1)));
+    crisis.hospitalFuelHours = Math.max(0.5, Number((6.0 - sim.tickCount / 600).toFixed(1)));
   }
 
-  mission.crisis.hospitalPowered = hospitalPowered;
-  mission.crisis.gridStatus = hospitalPowered ? 'synchronized' : sim.power.busEnergized ? 'islanded' : 'blackout';
-  mission.crisis.waterStatus = waterSafe ? 'safe' : sim.water.bypassFlowVerified ? 'bypass_active' : 'contaminated';
-  mission.crisis.commsStatus = commsRestored ? 'restored' : !sim.cyber.telemetrySpoofActive ? 'contained' : 'compromised';
-  mission.crisis.evacuationStatus = evacComplete
-    ? 'complete'
-    : sim.command.reconciledEvacuees > 0 || Object.values(sim.command.units).some((u) => u.status !== 'STAGED')
-      ? 'in_progress'
-      : 'not_started';
-  mission.crisis.floodLevel = sim.cyber.telemetrySpoofActive ? 0.85 : sim.command.floodStageFt;
-
-  const done = [hospitalPowered, waterSafe, commsRestored, evacComplete].filter(Boolean).length;
-  mission.crisis.objectivesCompleted = done;
-
-  if (done === 4 && mission.phase !== 'complete') {
-    mission.phase = 'complete';
-    mission.score = Math.max(500, 1000 + (mission.remainingSeconds ?? 0));
-    appendEvent(mission, 'SYSTEM', 'info', `ALL 4 CRITICAL INFRASTRUCTURE DOMAINS SECURED. Final Score: ${mission.score}.`);
-  }
-}
-
-// ============================================================================
-// COMPATIBILITY ADAPTERS FOR operations.ts (HANDLES BOTH session AND simulation)
-// ============================================================================
-function resolveMissionFromArg(arg: any): { mission: MissionSnapshot; isDirectSim: boolean } {
-  const fallback = createInitialMission();
-  if (!arg || typeof arg !== 'object') {
-    return { mission: fallback, isDirectSim: false };
+  if (hospitalPowered) {
+    crisis.gridStatus = 'stable';
+  } else if (sim.power.busEnergized) {
+    crisis.gridStatus = 'generator_online';
+  } else if (sim.power.earthSwitchClosed) {
+    crisis.gridStatus = 'isolated';
+  } else {
+    crisis.gridStatus = 'unstable';
   }
 
-  // Case B: operations.ts passed `session.simulation` directly (has .power / .water / .cyber)
-  if (arg.power && arg.water && arg.cyber && !arg.simulation) {
-    if (typeof arg.tickCount !== 'number') arg.tickCount = 0;
-    const mission: MissionSnapshot = {
-      scenarioId: 'gulf_coast_cascade',
-      title: 'GULF COAST CASCADE',
-      briefing: '',
-      phase: 'active',
-      remainingSeconds: 1200,
-      score: 1000,
-      tickCount: arg.tickCount,
-      crisis: fallback.crisis,
-      simulation: arg as SimulationState,
-      events: [],
-    };
-    return { mission, isDirectSim: true };
+  if (waterSafe) {
+    crisis.waterStatus = 'safe';
+  } else if (sim.water.chemicalDoseLbs > 0) {
+    crisis.waterStatus = 'treated';
+  } else if (sim.water.bypassFlowVerified) {
+    crisis.waterStatus = 'bypass_active';
+  } else if (!sim.water.valves['XV-101'].open) {
+    crisis.waterStatus = 'intake_isolated';
+  } else {
+    crisis.waterStatus = 'contaminated';
   }
 
-  // Case A: operations.ts passed `session` (has .simulation and .crisis)
-  if (!arg.simulation || typeof arg.simulation !== 'object') {
-    arg.simulation = fallback.simulation;
+  if (commsRestored) {
+    crisis.commsStatus = 'restored';
+    crisis.telemetryVerified = true;
+    crisis.intrusionContained = true;
+  } else if (!sim.cyber.telemetrySpoofActive) {
+    crisis.commsStatus = 'contained';
+    crisis.telemetryVerified = true;
+    crisis.intrusionContained = true;
+  } else if (sim.cyber.firewallRuleStaged) {
+    crisis.commsStatus = 'verified';
+    crisis.telemetryVerified = true;
+  } else {
+    crisis.commsStatus = 'compromised';
   }
-  if (!arg.crisis || typeof arg.crisis !== 'object') {
-    arg.crisis = fallback.crisis;
-  }
-  if (!Array.isArray(arg.events)) {
-    arg.events = [];
-  }
-  if (typeof arg.simulation.tickCount !== 'number') {
-    arg.simulation.tickCount = typeof arg.tickCount === 'number' ? arg.tickCount : 0;
-  }
-  if (typeof arg.tickCount !== 'number') {
-    arg.tickCount = arg.simulation.tickCount;
-  }
-  return { mission: arg as MissionSnapshot, isDirectSim: false };
-}
 
-export function createInitialSimulationState(): SimulationState {
-  return createInitialMission().simulation;
-}
+  if (evacComplete) {
+    crisis.evacuationStatus = 'complete';
+  } else if (
+    sim.command.reconciledEvacuees > 0 ||
+    Object.values(sim.command.units).some((u) => u.status !== 'STAGED')
+  ) {
+    crisis.evacuationStatus = 'north_route';
+    crisis.boatsDeployed = true;
+  } else {
+    crisis.evacuationStatus = 'not_started';
+  }
 
-export function executeSimOperation(
-  target: any,
-  workstation: RoleId,
-  targetId: string,
-  operation: string,
-  params: Record<string, unknown> = {},
-): CommandResult {
-  const { mission } = resolveMissionFromArg(target);
-  return applySimulationCommand(mission, workstation, targetId, operation, params);
-}
-
-export function tickSimulation(target: any): void {
-  if (!target || typeof target !== 'object') return;
-  const { mission } = resolveMissionFromArg(target);
-  advanceSimulationTick(mission);
-}
-
-export function syncCrisisFromSimulation(target: any): void {
-  if (!target || typeof target !== 'object') return;
-  const { mission } = resolveMissionFromArg(target);
-  recomputeCrisisSummary(mission);
+  crisis.floodLevel = sim.cyber.telemetrySpoofActive ? 0.85 : sim.command.floodStageFt;
 }
