@@ -1226,3 +1226,74 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
     appendEvent(mission, 'SYSTEM', 'info', `ALL 4 CRITICAL INFRASTRUCTURE DOMAINS SECURED. Final Score: ${mission.score}.`);
   }
 }
+
+// ============================================================================
+// COMPATIBILITY ADAPTERS FOR operations.ts
+// ============================================================================
+export function createInitialSimulationState(): SimulationState {
+  return createInitialMission().simulation;
+}
+
+export function executeSimOperation(
+  session: any,
+  workstation: RoleId,
+  targetId: string,
+  operation: string,
+  params: Record<string, unknown> = {},
+): CommandResult {
+  const wrapper: MissionSnapshot = {
+    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
+    title: session.title ?? 'GULF COAST CASCADE',
+    briefing: session.briefing ?? '',
+    phase: session.phase ?? 'active',
+    remainingSeconds: session.remainingSeconds ?? 1200,
+    score: session.score ?? 1000,
+    crisis: session.crisis,
+    simulation: session.simulation,
+    events: session.events ?? [],
+  };
+  const result = applySimulationCommand(wrapper, workstation, targetId, operation, params);
+  session.crisis = wrapper.crisis;
+  session.phase = wrapper.phase;
+  session.score = wrapper.score;
+  session.events = wrapper.events;
+  return result;
+}
+
+export function tickSimulation(session: any): void {
+  const wrapper: MissionSnapshot = {
+    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
+    title: session.title ?? 'GULF COAST CASCADE',
+    briefing: session.briefing ?? '',
+    phase: session.phase ?? 'active',
+    remainingSeconds: session.remainingSeconds ?? 1200,
+    score: session.score ?? 1000,
+    crisis: session.crisis,
+    simulation: session.simulation,
+    events: session.events ?? [],
+  };
+  advanceSimulationTick(wrapper);
+  session.crisis = wrapper.crisis;
+  session.phase = wrapper.phase;
+  session.score = wrapper.score;
+  session.events = wrapper.events;
+}
+
+export function syncCrisisFromSimulation(session: any): void {
+  const wrapper: MissionSnapshot = {
+    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
+    title: session.title ?? 'GULF COAST CASCADE',
+    briefing: session.briefing ?? '',
+    phase: session.phase ?? 'active',
+    remainingSeconds: session.remainingSeconds ?? 1200,
+    score: session.score ?? 1000,
+    crisis: session.crisis,
+    simulation: session.simulation,
+    events: session.events ?? [],
+  };
+  recomputeCrisisSummary(wrapper);
+  session.crisis = wrapper.crisis;
+  session.phase = wrapper.phase;
+  session.score = wrapper.score;
+  session.events = wrapper.events;
+}
