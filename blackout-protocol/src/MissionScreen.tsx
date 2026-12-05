@@ -59,7 +59,7 @@ export default function MissionScreen({
   playerName,
   roleId,
   mode,
-  players,
+  players = [],
   connected,
   actionPending,
   actionError,
