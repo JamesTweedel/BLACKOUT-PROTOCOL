@@ -520,6 +520,7 @@ function LobbyPage() {
   if (game.configError) return <main className="command-shell lobby-shell"><div className="shell-inner"><TopBar /><div className="status-banner error" data-testid="status-lobby-error"><ShieldAlert size={16} />Operation configuration failed to load.</div><button className="secondary-button" onClick={() => setLocation('/')} data-testid="button-return-home">Return to command</button></div></main>;
   if (!room || wrongRoom || !self) return <NoRoomPage />;
   if (room.phase === 'active') {
+    if (room.phase === 'active') {
     if (!room.mission) return <main className="command-shell lobby-shell"><div className="gridwash" /><div className="shell-inner"><TopBar /><div className="status-banner error" data-testid="status-mission-unavailable"><ShieldAlert size={15} />Mission state is unavailable. Reconnect or return to command.</div><button className="secondary-button" style={{ marginTop: 18 }} data-testid="button-return-command" onClick={() => void runAction('leave_room')} disabled={!!busyAction}><ArrowLeft size={14} />Leave channel</button></div></main>;
     return <MissionScreen
       mission={room.mission}
@@ -542,6 +543,7 @@ function LobbyPage() {
         }
       }}
     />;
+  }
         if (game.connected && self.connected) void runAction('leave_room');
         else {
           game.clearSession();
