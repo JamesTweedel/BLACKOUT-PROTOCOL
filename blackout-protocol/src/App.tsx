@@ -543,15 +543,7 @@ function LobbyPage() {
       }}
     />;
   }
-        if (game.connected && self.connected) void runAction('leave_room');
-        else {
-          game.clearSession();
-          setLocation('/');
-        }
-      }}
-    />;
-  }
-
+  
   return <main className="command-shell lobby-shell">
     <div className="gridwash" />
     <div className="shell-inner">
