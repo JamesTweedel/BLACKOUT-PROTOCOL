@@ -1,7 +1,5 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { getGetOperationConfigQueryKey, getHealthCheckQueryKey, useGetOperationConfig, useHealthCheck } from '@workspace/api-client-react';
-import type { OperationConfig, OperationRole } from '@workspace/api-client-react';
+import { Component, createContext, type ErrorInfo, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { useLocation, useParams, Route, Switch, Router as WouterRouter } from 'wouter';
 import {
@@ -9,11 +7,49 @@ import {
   Copy, DoorOpen, Info, LockKeyhole, Radio, Settings2, ShieldAlert, ShieldCheck,
   Signal, Users, X, Zap,
 } from 'lucide-react';
-import { ErrorBoundary } from './components/error-boundary';
-import { Toaster } from './components/ui/toaster';
-import { TooltipProvider } from './components/ui/tooltip';
-import NotFound from './pages/not-found';
 import MissionScreen from './MissionScreen';
+import type { MissionSnapshot, ScenarioId } from './mission-types';
+
+class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { hasError: boolean; message: string }> {
+  state = { hasError: false, message: '' };
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected interface error' };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('UI ErrorBoundary caught:', error, info);
+  }
+  componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 32, color: '#f1f7fa', background: '#070b0e', minHeight: '100vh', fontFamily: 'sans-serif' }}>
+          <h2>Command Interface Interrupted</h2>
+          <p style={{ color: '#9cb0bc', marginTop: 8 }}>{this.state.message}</p>
+          <button type="button" onClick={() => this.setState({ hasError: false, message: '' })} style={{ marginTop: 16, padding: '8px 16px', background: '#00cfe8', color: '#041017', border: 'none', borderRadius: 6, fontWeight: 700, cursor: 'pointer' }}>
+            Recover Interface
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function NotFound() {
+  const [, setLocation] = useLocation();
+  return (
+    <div style={{ padding: 48, textAlign: 'center', color: '#f1f7fa', background: '#070b0e', minHeight: '100vh', fontFamily: 'sans-serif' }}>
+      <h1>404 — Channel Not Found</h1>
+      <button type="button" onClick={() => setLocation('/')} style={{ marginTop: 16, padding: '8px 16px', background: '#00cfe8', color: '#041017', border: 'none', borderRadius: 6, fontWeight: 700, cursor: 'pointer' }}>
+        Return to Command
+      </button>
+    </div>
+  );
+}
 import type { MissionSnapshot } from './mission-types';
 
 type Player = { id: string; name: string; roleId: string | null; connected: boolean; isHost: boolean };
