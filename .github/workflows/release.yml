@@ -67,25 +67,33 @@ jobs:
           if (Test-Path "$clientDir\package.json") {
             pnpm --dir "$clientDir" install --no-frozen-lockfile
           }
+          pnpm --dir "$clientDir" add -D vite @vitejs/plugin-react @tailwindcss/vite
 
       - name: Compile server bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "artifacts/api-server/dist/lib" | Out-Null
-          node "node_modules/esbuild/bin/esbuild" "$env:OPS_PATH" --bundle --platform=node --packages=external --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
+          $esbuildBin = Get-ChildItem -Path "node_modules" -Recurse -Filter "esbuild" | Where-Object { $_.FullName -match "esbuild\\bin\\esbuild$" } | Select-Object -First 1
+          node "$($esbuildBin.FullName)" "$env:OPS_PATH" --bundle --platform=node --packages=external --format=cjs --outfile="artifacts/api-server/dist/lib/operations.cjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile frontend bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "artifacts/blackout-protocol/dist" | Out-Null
-          node "$env:CLIENT_DIR/node_modules/vite/bin/vite.js" build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          $viteBin = Get-ChildItem -Path "$env:CLIENT_DIR\node_modules" -Recurse -Filter "vite.js" | Where-Object { $_.FullName -match "vite\\bin\\vite\.js$" } | Select-Object -First 1
+          if (-not $viteBin) {
+            Write-Error "vite.js was not found in $env:CLIENT_DIR\node_modules"
+            exit 1
+          }
+          node "$($viteBin.FullName)" build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows EXE
         shell: pwsh
         run: |
-          node "node_modules/electron-builder/cli.js" --win
+          $ebBin = Get-ChildItem -Path "node_modules" -Recurse -Filter "cli.js" | Where-Object { $_.FullName -match "electron-builder\\cli\.js$" } | Select-Object -First 1
+          node "$($ebBin.FullName)" --win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Release Artifacts
