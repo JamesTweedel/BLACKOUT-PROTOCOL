@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Activity,
   CheckCircle2,
   Droplets,
   FlaskConical,
@@ -66,7 +65,7 @@ function Readout({
 }
 
 // ============================================================================
-// 1. CYBERSECURITY ANALYST (HACKER) WORKSTATION
+// 1. CYBERSECURITY ANALYST (HACKER) — INTERACTIVE SOC SHELL & PACKET FORENSICS
 // ============================================================================
 export function HackerWorkstation({
   crisis,
@@ -74,18 +73,52 @@ export function HackerWorkstation({
   disabled,
   onSimCommand,
 }: WorkstationProps) {
-  const [srcIp, setSrcIp] = useState('198.51.100.24');
-  const [proto, setProto] = useState('udp');
-  const [port, setPort] = useState('47808');
-  const [targetRelay, setTargetRelay] = useState('edge-relay-02');
-  const [r1Channel, setR1Channel] = useState('7');
-  const [r2Channel, setR2Channel] = useState('3');
-  const [cipher, setCipher] = useState('AES-256');
+  const [cliInput, setCliInput] = useState('');
+  const [cliHistory, setCliHistory] = useState<Array<{ cmd: string; out: string; alert?: boolean }>>([
+    {
+      cmd: 'sys-banner',
+      out: 'OT-SOC-NODE01 // IDS ALERT: Anomalous BACnet/SCADA telemetry replay detected on perimeter bus. Type "help" or click a forensic probe below.',
+      alert: true,
+    },
+  ]);
+  const [srcIp, setSrcIp] = useState('');
+  const [proto, setProto] = useState('tcp');
+  const [port, setPort] = useState('');
+  const [targetRelay, setTargetRelay] = useState('edge-relay-01');
+  const [r1Channel, setR1Channel] = useState('1');
+  const [r2Channel, setR2Channel] = useState('1');
+  const [cipher, setCipher] = useState('CLEAR');
   const [psk, setPsk] = useState('');
+  const [localMsg, setLocalMsg] = useState('');
 
   const cyber = simulation?.cyber;
   const cmd = (targetId: string, operation: string, params?: Record<string, unknown>) => {
     onSimCommand?.('hacker', targetId, operation, params);
+  };
+
+  const runCliCommand = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    let out = '';
+    let alert = false;
+    if (clean === 'help') {
+      out = 'Available commands: tcpdump -n udp | show interfaces | cat /etc/radio/repeater.conf | verify gauges';
+    } else if (clean.startsWith('tcpdump')) {
+      out = '14:02:11.04 IP 198.51.100.24.51920 > 10.24.8.12.47808: UDP BACnet-APDU Confirmed-REQ analogInput:7 value=435 (REPLAY_SEQ_DUP) via edge-relay-02';
+      alert = true;
+    } else if (clean.startsWith('show interfaces')) {
+      out = 'edge-relay-01: UP (clean) | edge-relay-02: UP [RX_ANOMALY: 412 pkt/s from 198.51.100.24] | edge-relay-03: UP (clean)';
+      alert = true;
+    } else if (clean.includes('repeater.conf')) {
+      out = 'PRIMARY_R1: CH=7 CIPHER=AES-256 KEY=INCIDENT-26 | BACKUP_R2: CH=3 CIPHER=DES-OFB KEY=DEFAULT_00 (MISMATCH)';
+    } else if (clean.startsWith('verify gauges')) {
+      out = `RADAR_CORRELATION: Coastal surge = ${simulation?.command?.floodStageFt?.toFixed(2) ?? '2.80'} ft | True Raw Water Cond = ${simulation?.water?.trueRawConductivityUs ?? 8900} uS/cm (SCADA spoofed at ${simulation?.water?.reportedRawConductivityUs ?? 435} uS/cm)`;
+      alert = true;
+    } else {
+      out = `sh: ${clean}: command not found. Type "help" for SOC forensic tools.`;
+    }
+    setCliHistory((prev) => [...prev.slice(-7), { cmd: clean, out, alert }]);
+    setCliInput('');
   };
 
   if (!cyber) {
@@ -114,8 +147,8 @@ export function HackerWorkstation({
     port.trim() === '47808';
 
   const radioValid =
-    r1Channel === '7' &&
-    r2Channel === '7' &&
+    r1Channel.trim() === '7' &&
+    r2Channel.trim() === '7' &&
     cipher === 'AES-256' &&
     psk.trim().toUpperCase() === 'INCIDENT-26';
 
@@ -124,7 +157,7 @@ export function HackerWorkstation({
       <PanelHead
         icon={<Network size={19} />}
         name="OT SOC // SCADA PACKET FORENSICS & CRYPTO BACKBONE"
-        sub="CYBERSECURITY ANALYST · BACnet/SCADA REPLAY CONTAINMENT & REPEATER KEYING"
+        sub="CYBERSECURITY ANALYST · LIVE PACKET SHELL, ACL CONTAINMENT & REPEATER KEYING"
       />
 
       <div className="ws-status-strip">
@@ -150,137 +183,179 @@ export function HackerWorkstation({
         />
       </div>
 
-      {/* STEP 01: LIVE PACKET CAPTURE & IOC RULE STAGING */}
-      <div className="ws-subhead">01 / SCADA PACKET CAPTURE & FIREWALL IOC RULE STAGING</div>
-      <div className="ws-event-feed" style={{ maxHeight: 130 }}>
-        {(cyber.livePacketFeed ?? []).slice(-5).map((pkt: any, idx: number) => (
-          <div key={idx} className="ws-event-item level-critical">
-            <span className="ws-event-time">T+{pkt.timestampSec}s · SRC {pkt.srcIp} → {pkt.targetDevice} (UDP/47808)</span>
-            <span className="ws-event-msg">PAYLOAD ANOMALY: {pkt.spoofedField}</span>
-          </div>
+      {localMsg && <div className="ws-note warning">{localMsg}</div>}
+
+      {/* INTERACTIVE SOC DIAGNOSTIC SHELL */}
+      <div className="ws-subhead">01 / INTERACTIVE SOC DIAGNOSTIC TERMINAL (INVESTIGATE TRAFFIC & KEYS)</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {[
+          'tcpdump -n udp',
+          'show interfaces',
+          'cat /etc/radio/repeater.conf',
+          'verify gauges',
+        ].map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className="ws-secondary-action"
+            onClick={() => runCliCommand(preset)}
+          >
+            $ {preset}
+          </button>
         ))}
       </div>
 
+      <div className="ws-terminal" role="log" aria-live="polite">
+        {cliHistory.map((item, i) => (
+          <div key={i}>
+            <div className="ws-terminal-line">
+              <span style={{ color: '#34d399' }}>soc@ot-node01:~$</span>
+              <span>{item.cmd}</span>
+            </div>
+            <div className={`ws-terminal-line ${item.alert ? 'alert' : ''}`}>{item.out}</div>
+          </div>
+        ))}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            runCliCommand(cliInput);
+          }}
+          style={{ display: 'flex', gap: 8, marginTop: 4 }}
+        >
+          <span style={{ color: '#34d399' }}>soc@ot-node01:~$</span>
+          <input
+            type="text"
+            value={cliInput}
+            onChange={(e) => setCliInput(e.target.value)}
+            placeholder="Enter forensic command (e.g. tcpdump -n udp)..."
+            style={{ flex: 1, padding: '4px 8px', fontSize: '0.76rem' }}
+          />
+        </form>
+      </div>
+
+      {/* STEP 02: FIREWALL ACL & RELAY QUARANTINE */}
+      <div className="ws-subhead">02 / STAGE IOC DROP RULE & QUARANTINE COMPROMISED RELAY</div>
       <div className="ws-lab-controls three">
         <label>
-          Malicious Source CIDR / IP
+          Attacker Source IP (from tcpdump)
           <input
             type="text"
             value={srcIp}
             onChange={(e) => setSrcIp(e.target.value)}
-            placeholder="e.g. 198.51.100.24"
+            placeholder="x.x.x.x"
             disabled={disabled || cyber.firewallRuleApplied}
           />
         </label>
         <label>
-          Transport Protocol
+          Protocol
           <select
             value={proto}
             onChange={(e) => setProto(e.target.value)}
             disabled={disabled || cyber.firewallRuleApplied}
           >
             <option value="tcp">TCP</option>
-            <option value="udp">UDP (BACnet/IP)</option>
+            <option value="udp">UDP</option>
             <option value="icmp">ICMP</option>
           </select>
         </label>
         <label>
-          Destination Port
+          Target Port (from tcpdump)
           <input
             type="text"
             value={port}
             onChange={(e) => setPort(e.target.value)}
-            placeholder="47808"
+            placeholder="port"
             disabled={disabled || cyber.firewallRuleApplied}
           />
         </label>
       </div>
 
-      <button
-        type="button"
-        className="ws-secondary-action"
-        disabled={disabled || !ruleValid || cyber.firewallRuleStaged || cyber.firewallRuleApplied}
-        onClick={() => cmd('FW-OT-01', 'SYNC_SOC_STATE', { ruleStaged: true })}
-      >
-        <ShieldAlert size={14} />
-        {cyber.firewallRuleStaged || cyber.firewallRuleApplied
-          ? 'IOC DROP RULE STAGED (198.51.100.24 UDP/47808)'
-          : 'STAGE SCOPED FIREWALL DROP RULE'}
-      </button>
-
-      {/* STEP 02: RELAY CONTAINMENT */}
-      <div className="ws-subhead">02 / EDGE RELAY QUARANTINE & TELEMETRY RESTORATION</div>
-      <div className="ws-operation-step">
-        <p style={{ margin: 0, fontSize: '0.82rem', color: '#9cb0bc' }}>
-          Spoofed nodes: <strong>{(cyber.spoofedNodeIds ?? []).join(', ') || 'NONE (CLEAN)'}</strong>. Apply the staged ACL to isolate the rogue replay injector while preserving SSH management.
-        </p>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <select
-            value={targetRelay}
-            onChange={(e) => setTargetRelay(e.target.value)}
-            disabled={disabled || !cyber.edgeRelayCompromised}
-          >
-            <option value="edge-relay-01">edge-relay-01 (Core SCADA)</option>
-            <option value="edge-relay-02">edge-relay-02 (Perimeter Telemetry)</option>
-            <option value="edge-relay-03">edge-relay-03 (Substation RTU)</option>
-          </select>
-          <button
-            type="button"
-            className="ws-primary-action"
-            disabled={
-              disabled ||
-              !cyber.firewallRuleStaged ||
-              !cyber.edgeRelayCompromised ||
-              targetRelay !== 'edge-relay-02'
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <button
+          type="button"
+          className={`ws-secondary-action ${cyber.firewallRuleStaged || cyber.firewallRuleApplied ? 'selected' : ''}`}
+          disabled={disabled || cyber.firewallRuleStaged || cyber.firewallRuleApplied}
+          onClick={() => {
+            if (!ruleValid) {
+              setLocalMsg('ACL SYNTAX ERROR: Run "tcpdump -n udp" to confirm exact source IP, UDP protocol, and BACnet port.');
+              return;
             }
-            onClick={() => cmd('edge-relay-02', 'SYNC_SOC_STATE', { relayIsolated: true })}
-          >
-            ENFORCE ACL & ISOLATE RELAY
-          </button>
-        </div>
+            setLocalMsg('');
+            cmd('FW-OT-01', 'SYNC_SOC_STATE', { ruleStaged: true });
+          }}
+        >
+          <ShieldAlert size={14} />
+          {cyber.firewallRuleStaged || cyber.firewallRuleApplied ? '1. IOC ACL STAGED' : '1. STAGE IOC DROP ACL'}
+        </button>
+
+        <select
+          value={targetRelay}
+          onChange={(e) => setTargetRelay(e.target.value)}
+          disabled={disabled || !cyber.edgeRelayCompromised}
+        >
+          <option value="edge-relay-01">edge-relay-01</option>
+          <option value="edge-relay-02">edge-relay-02</option>
+          <option value="edge-relay-03">edge-relay-03</option>
+        </select>
+
+        <button
+          type="button"
+          className="ws-primary-action"
+          disabled={disabled || !cyber.firewallRuleStaged || !cyber.edgeRelayCompromised}
+          onClick={() => {
+            if (targetRelay !== 'edge-relay-02') {
+              setLocalMsg('WRONG INTERFACE: Check "show interfaces" to identify which edge relay is ingesting spoofed packets.');
+              return;
+            }
+            setLocalMsg('');
+            cmd('edge-relay-02', 'SYNC_SOC_STATE', { relayIsolated: true });
+          }}
+        >
+          2. ENFORCE ACL & QUARANTINE RELAY
+        </button>
       </div>
 
       {/* STEP 03: DISPATCH REPEATER CRYPTO SYNCHRONIZATION */}
-      <div className="ws-subhead">03 / EMERGENCY DISPATCH REPEATER CRYPTO SYNCHRONIZATION</div>
+      <div className="ws-subhead">03 / DISPATCH REPEATER CRYPTO SYNCHRONIZATION (FROM repeater.conf)</div>
       <div className="ws-lab-controls three">
         <label>
-          Repeater R1 / R2 Channel
+          Repeater R1 / R2 Channels
           <div style={{ display: 'flex', gap: 6 }}>
             <input
               type="text"
               value={r1Channel}
               onChange={(e) => setR1Channel(e.target.value)}
-              placeholder="R1 Ch"
+              placeholder="R1"
               disabled={disabled || cyber.repeatersSynchronized}
             />
             <input
               type="text"
               value={r2Channel}
               onChange={(e) => setR2Channel(e.target.value)}
-              placeholder="R2 Ch (7)"
+              placeholder="R2"
               disabled={disabled || cyber.repeatersSynchronized}
             />
           </div>
         </label>
         <label>
-          Encryption Standard
+          Cipher Suite
           <select
             value={cipher}
             onChange={(e) => setCipher(e.target.value)}
             disabled={disabled || cyber.repeatersSynchronized}
           >
-            <option value="CLEAR">CLEAR / UNENCRYPTED</option>
-            <option value="DES-OFB">DES-OFB (Legacy)</option>
-            <option value="AES-256">AES-256 GCM</option>
+            <option value="CLEAR">CLEAR</option>
+            <option value="DES-OFB">DES-OFB</option>
+            <option value="AES-256">AES-256</option>
           </select>
         </label>
         <label>
-          Incident Pre-Shared Key (INCIDENT-26)
+          Pre-Shared Key
           <input
             type="text"
             value={psk}
             onChange={(e) => setPsk(e.target.value)}
-            placeholder="INCIDENT-26"
+            placeholder="Enter key from repeater.conf"
             disabled={disabled || cyber.repeatersSynchronized}
           />
         </label>
@@ -289,20 +364,27 @@ export function HackerWorkstation({
       <button
         type="button"
         className="ws-primary-action"
-        disabled={disabled || cyber.telemetrySpoofActive || !radioValid || cyber.repeatersSynchronized}
-        onClick={() => cmd('RADIO-NET', 'SYNC_SOC_STATE', { radioConfigured: true })}
+        disabled={disabled || cyber.telemetrySpoofActive || cyber.repeatersSynchronized}
+        onClick={() => {
+          if (!radioValid) {
+            setLocalMsg('KEYING MISMATCH: Inspect /etc/radio/repeater.conf and match both repeaters to Channel 7, AES-256, and the active incident key.');
+            return;
+          }
+          setLocalMsg('');
+          cmd('RADIO-NET', 'SYNC_SOC_STATE', { radioConfigured: true });
+        }}
       >
         <Radio size={15} />
         {cyber.repeatersSynchronized
           ? 'REPEATERS R1 & R2 SYNCHRONIZED ON CH-7'
-          : 'SYNCHRONIZE REPEATERS R1 & R2 (AES-256)'}
+          : '3. SYNCHRONIZE REPEATERS R1 & R2'}
       </button>
     </section>
   );
 }
 
 // ============================================================================
-// 2. POWER SYSTEMS ENGINEER WORKSTATION
+// 2. POWER SYSTEMS ENGINEER — SINGLE-LINE DIAGRAM, LOTO & SYNCHROSCOPE
 // ============================================================================
 export function EngineerWorkstation({
   crisis,
@@ -329,6 +411,11 @@ export function EngineerWorkstation({
   const bt1 = power.breakers['52-BT1'];
   const g1 = power.breakers['52-G1'];
   const feeders = ['52-HOSP', '52-WTP', '52-COMM', '52-SH'].map((id) => power.breakers[id]);
+  const armedDemand = feeders.reduce((acc, f) => acc + (f.closed ? f.loadMW : 0), 0);
+
+  const freqInBand = Math.abs(gen.frequencyHz - 60.0) <= 0.1;
+  const voltInBand = gen.voltagePu >= 0.97 && gen.voltagePu <= 1.03;
+  const phaseInBand = Math.abs(gen.phaseAngleDeg) <= 5;
 
   if (crisis?.hospitalPowered && power.busEnergized) {
     return (
@@ -345,57 +432,59 @@ export function EngineerWorkstation({
     <section className="ws-card ws-engineer">
       <PanelHead
         icon={<Power size={19} />}
-        name="SUBSTATION SCADA // LOTO SWITCHGEAR & TURBINE SYNCHROSCOPE"
-        sub="POWER SYSTEMS ENGINEER · HIGH-VOLTAGE ISOLATION, LOAD SHEDDING & PARALLELING"
+        name="SUBSTATION SCADA // 13.8 kV SINGLE-LINE DIAGRAM & SYNCHROSCOPE"
+        sub="POWER SYSTEMS ENGINEER · LOTO ISOLATION, LIVE-DEAD-LIVE DMM & TURBINE PARALLELING"
       />
 
       <div className="ws-status-strip">
         <Readout
-          label="MAIN BUS A"
-          value={power.busEnergized ? `${power.busVoltageKV} kV ENERGIZED` : 'DE-ENERGIZED (0 kV)'}
+          label="13.8 kV MAIN BUS"
+          value={power.busEnergized ? `${power.busVoltageKV} kV LIVE` : 'DEAD (0.0 kV)'}
           status={power.busEnergized ? 'good' : 'bad'}
         />
         <Readout
-          label="LOAD / RESERVE"
-          value={`${power.totalLoadMW} MW / ${power.spinningReserveMW} MW`}
-          status={power.loadSheetLocked ? 'good' : 'warn'}
+          label="ARMED FEEDER LOAD"
+          value={`${armedDemand} MW / 18 MW CAP`}
+          status={armedDemand === 15 ? 'good' : armedDemand > 15 ? 'bad' : 'warn'}
         />
         <Readout
-          label="LOTO / EARTH"
-          value={power.earthSwitchClosed ? 'GROUNDED' : power.lotoApplied ? 'LOTO LOCKED' : 'UNISOLATED'}
+          label="LOTO / GROUNDING"
+          value={power.earthSwitchClosed ? 'EARTHED (SAFE)' : power.lotoApplied ? 'LOTO LOCKED' : 'UNISOLATED'}
           status={power.earthSwitchClosed ? 'good' : power.lotoApplied ? 'warn' : 'bad'}
         />
         <Readout
-          label="GEN-1 TURBINE"
-          value={gen.running ? `${gen.frequencyHz.toFixed(2)} Hz · ${gen.voltagePu.toFixed(2)} pu` : 'OFFLINE'}
-          status={gen.running ? 'warn' : 'bad'}
+          label="SYNCHROSCOPE"
+          value={gen.running ? `${gen.frequencyHz.toFixed(2)}Hz · ${gen.voltagePu.toFixed(2)}pu · ${gen.phaseAngleDeg.toFixed(1)}°` : 'GEN OFFLINE'}
+          status={gen.running && freqInBand && voltInBand && phaseInBand ? 'good' : 'warn'}
         />
       </div>
 
-      {/* STEP 01: UTILITY FAULT ISOLATION, LOTO & LIVE-DEAD-LIVE DMM */}
-      <div className="ws-subhead">01 / UTILITY ISOLATION, LOTO & LIVE-DEAD-LIVE VERIFICATION</div>
-      <div className="ws-map-grid">
-        {[ef1, bt1].map((brk) => (
-          <div key={brk.id} className="ws-map-zone">
-            <span>{brk.bus} · {brk.faulted ? brk.faultCode : 'TIE BREAKER'}</span>
-            <b>{brk.id} — {brk.label}</b>
-            <small>
-              State: <strong>{brk.closed ? 'CLOSED (LIVE)' : 'OPEN'}</strong>
-              {brk.lockoutRemainingSec > 0 ? ` · LOCKOUT ${brk.lockoutRemainingSec}s` : ''}
-            </small>
-            <button
-              type="button"
-              className={brk.closed ? 'ws-primary-action' : 'ws-secondary-action'}
-              disabled={disabled || !brk.closed || brk.lockoutRemainingSec > 0}
-              onClick={() => cmd(brk.id, 'OPEN_BREAKER')}
-            >
-              {brk.closed ? `TRIP / OPEN ${brk.id}` : `${brk.id} OPENED`}
-            </button>
-          </div>
-        ))}
-      </div>
+      {/* SINGLE-LINE SCHEMATIC: UTILITY INCOMING & LOTO */}
+      <div className="ws-subhead">01 / UTILITY INCOMING CUBICLES & LIVE-DEAD-LIVE SAFETY INTERLOCK</div>
+      <div className="ws-schematic-board">
+        <div className="ws-map-grid">
+          {[ef1, bt1].map((brk) => (
+            <div key={brk.id} className={`ws-map-zone ${brk.faulted ? 'is-faulted' : !brk.closed ? 'is-active' : ''}`}>
+              <span>{brk.bus} · {brk.faulted ? brk.faultCode : 'BUS TIE'}</span>
+              <b>{brk.id} — {brk.label}</b>
+              <small>
+                Breaker: <strong>{brk.closed ? 'CLOSED (BACKFEEDING)' : 'OPEN'}</strong>
+                {brk.lockoutRemainingSec > 0 ? ` · 86 LOCKOUT ${brk.lockoutRemainingSec}s` : ''}
+              </small>
+              <button
+                type="button"
+                className={brk.closed ? 'ws-primary-action' : 'ws-secondary-action selected'}
+                disabled={disabled || !brk.closed || brk.lockoutRemainingSec > 0}
+                onClick={() => cmd(brk.id, 'OPEN_BREAKER')}
+              >
+                {brk.closed ? `OPEN BREAKER ${brk.id}` : `${brk.id} OPEN`}
+              </button>
+            </div>
+          ))}
+        </div>
 
-      <div className="ws-operation-step">
+        <div className={`ws-bus-bar ${power.busEnergized ? 'energized' : ''}`} title="13.8 kV Main Bus A" />
+
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button
             type="button"
@@ -403,7 +492,7 @@ export function EngineerWorkstation({
             disabled={disabled || ef1.closed || power.lotoApplied}
             onClick={() => cmd('DS-EF1', 'TOGGLE_DISCONNECTOR')}
           >
-            1. ISOLATOR DS-EF1: {power.disconnectorOpen ? 'RACKED OPEN' : 'CLOSED'}
+            1. RACK OUT ISOLATOR DS-EF1 ({power.disconnectorOpen ? 'OPEN' : 'CLOSED'})
           </button>
           <button
             type="button"
@@ -411,7 +500,7 @@ export function EngineerWorkstation({
             disabled={disabled || ef1.closed || bt1.closed || !power.disconnectorOpen}
             onClick={() => cmd('LOTO-EF1', 'TOGGLE_LOTO')}
           >
-            <Lock size={13} /> 2. LOTO: {power.lotoApplied ? 'LOCK APPLIED' : 'APPLY LOCK/TAG'}
+            <Lock size={13} /> 2. APPLY LOTO PADLOCK ({power.lotoApplied ? 'LOCKED' : 'OPEN'})
           </button>
           <button
             type="button"
@@ -419,7 +508,7 @@ export function EngineerWorkstation({
             disabled={disabled || !power.lotoApplied}
             onClick={() => cmd('DMM-04', 'PROVE_METER')}
           >
-            <Gauge size={13} /> {power.meterProvedBefore ? (power.meterProvedAfter ? 'DMM PROVED (PRE & POST)' : 'PROVE DMM POST-TEST') : '3. PROVE DMM (120V)'}
+            <Gauge size={13} /> {power.meterProvedBefore ? (power.meterProvedAfter ? 'DMM PROVED (LIVE-DEAD-LIVE)' : 'RE-PROVE DMM POST-TEST') : '3. PROVE DMM ON 120V UNIT'}
           </button>
         </div>
 
@@ -434,27 +523,27 @@ export function EngineerWorkstation({
                 disabled={disabled || !power.meterProvedBefore}
                 onClick={() => cmd('DMM-04', 'MEASURE_PHASE', { phase })}
               >
-                TEST PHASE {phase}: {val !== undefined ? `${val.toFixed(1)} V` : '---'}
+                PROBE PHASE {phase}: {val !== undefined ? `${val.toFixed(1)} VAC` : 'UNTESTED'}
               </button>
             );
           })}
           <button
             type="button"
-            className={`ws-primary-action`}
+            className="ws-primary-action"
             disabled={disabled || !power.meterProvedAfter}
             onClick={() => cmd('ES-EF1', 'TOGGLE_EARTH_SWITCH', { apply: !power.earthSwitchClosed })}
           >
-            {power.earthSwitchClosed ? 'EARTH SWITCH ES-EF1 CLOSED (READY)' : '4. CLOSE EARTH SWITCH ES-EF1'}
+            {power.earthSwitchClosed ? 'EARTH SWITCH ES-EF1 CLOSED' : '4. CLOSE EARTH SWITCH ES-EF1'}
           </button>
         </div>
       </div>
 
-      {/* STEP 02: 15 MW CRITICAL LOAD SHEDDING SCHEDULE */}
-      <div className="ws-subhead">02 / CRITICAL FEEDER LOAD SCHEDULE (18 MW TURBINE CAP · KEEP 3 MW RESERVE)</div>
+      {/* STEP 02: FEEDER LOAD SHEDDING */}
+      <div className="ws-subhead">02 / DISTRIBUTION FEEDERS (KEEP ≥ 3 MW SPINNING RESERVE ON 18 MW TURBINE)</div>
       <div className="ws-map-grid">
         {feeders.map((fb) => (
-          <div key={fb.id} className="ws-map-zone">
-            <span>{fb.id} · {fb.loadMW} MW DEMAND</span>
+          <div key={fb.id} className={`ws-map-zone ${fb.closed ? 'is-active' : ''}`}>
+            <span>{fb.id} · {fb.loadMW} MW LOAD</span>
             <b>{fb.label}</b>
             <button
               type="button"
@@ -462,57 +551,73 @@ export function EngineerWorkstation({
               disabled={disabled || power.loadSheetLocked}
               onClick={() => cmd(fb.id, fb.closed ? 'OPEN_BREAKER' : 'CLOSE_BREAKER')}
             >
-              {fb.closed ? 'ARMED (CLOSED)' : 'SHED (OPEN)'}
+              {fb.closed ? 'FEEDER ARMED (CLOSED)' : 'FEEDER SHED (OPEN)'}
             </button>
           </div>
         ))}
       </div>
       <button
         type="button"
-        className="ws-secondary-action"
+        className={`ws-secondary-action ${power.loadSheetLocked ? 'selected' : ''}`}
         disabled={disabled || !power.earthSwitchClosed || power.loadSheetLocked}
         onClick={() => cmd('LOAD-BUS', 'LOCK_LOAD_SHEET')}
       >
         {power.loadSheetLocked
-          ? '15.0 MW CRITICAL LOAD SHEET LOCKED (HOSP 8 + WTP 5 + COMM 2)'
-          : 'VERIFY & LOCK 15.0 MW CRITICAL LOAD SHEET'}
+          ? 'LOAD DISPATCH SHEET LOCKED (15.0 MW CRITICAL / 3.0 MW RESERVE)'
+          : `LOCK LOAD SCHEDULE (${armedDemand} MW ARMED)`}
       </button>
 
-      {/* STEP 03: GENERATOR STARTUP & SYNCHROSCOPE */}
-      <div className="ws-subhead">03 / TURBINE GEN-1 STARTUP, GOVERNOR/AVR TRIM & SYNCHROSCOPE</div>
+      {/* STEP 03: LIVE SYNCHROSCOPE & GOVERNOR / AVR TRIM */}
+      <div className="ws-subhead">03 / TURBINE GEN-1 GOVERNOR TRIM, AVR EXCITATION & SYNCHROSCOPE</div>
       <div className="ws-operation-step">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
-            className="ws-secondary-action"
+            className={`ws-secondary-action ${gen.running ? 'selected' : ''}`}
             disabled={disabled || !power.loadSheetLocked || gen.running}
             onClick={() => cmd('GEN-1', 'START_GENERATOR')}
           >
-            {gen.running ? 'GEN-1 RUNNING & EXCITED' : 'START & EXCITE GEN-1'}
+            {gen.running ? 'GEN-1 RUNNING' : 'START & EXCITE GEN-1'}
           </button>
           <button
             type="button"
             className="ws-secondary-action"
             disabled={disabled || !gen.running}
-            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { frequencyHz: 60.0 })}
+            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { frequencyHz: Number((gen.frequencyHz + 0.2).toFixed(2)) })}
           >
-            TRIM GOVERNOR → 60.00 Hz (NOW {gen.frequencyHz.toFixed(2)})
+            GOV +0.20 Hz
           </button>
           <button
             type="button"
             className="ws-secondary-action"
             disabled={disabled || !gen.running}
-            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { voltagePu: 1.0 })}
+            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { frequencyHz: Number((gen.frequencyHz - 0.1).toFixed(2)) })}
           >
-            TRIM AVR → 1.00 pu (NOW {gen.voltagePu.toFixed(2)})
+            GOV -0.10 Hz
           </button>
           <button
             type="button"
             className="ws-secondary-action"
+            disabled={disabled || !gen.running}
+            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { voltagePu: Number((gen.voltagePu + 0.03).toFixed(2)) })}
+          >
+            AVR +0.03 pu
+          </button>
+          <button
+            type="button"
+            className="ws-secondary-action"
+            disabled={disabled || !gen.running}
+            onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { voltagePu: Number((gen.voltagePu - 0.02).toFixed(2)) })}
+          >
+            AVR -0.02 pu
+          </button>
+          <button
+            type="button"
+            className={`ws-secondary-action ${phaseInBand ? 'selected' : ''}`}
             disabled={disabled || !gen.running}
             onClick={() => cmd('GEN-1', 'TUNE_GENERATOR', { syncPhase: true })}
           >
-            ZERO PHASE → 0.0° (NOW {gen.phaseAngleDeg.toFixed(1)}°)
+            SYNC PHASE ANGLE ({gen.phaseAngleDeg.toFixed(1)}°)
           </button>
         </div>
 
@@ -525,7 +630,7 @@ export function EngineerWorkstation({
           <Zap size={15} />
           {g1.lockoutRemainingSec > 0
             ? `52-G1 RELAY LOCKOUT (${g1.lockoutRemainingSec}s)`
-            : 'CLOSE GENERATOR BREAKER 52-G1 (ENERGIZE MICROGRID)'}
+            : 'CLOSE BREAKER 52-G1 (PARALLEL TO 13.8 kV BUS)'}
         </button>
       </div>
     </section>
@@ -533,7 +638,7 @@ export function EngineerWorkstation({
 }
 
 // ============================================================================
-// 3. WATER QUALITY TECHNICIAN WORKSTATION
+// 3. WATER QUALITY TECHNICIAN — P&ID HYDRAULICS, CALIBRATION & BATCH DOSING
 // ============================================================================
 export function TechnicianWorkstation({
   crisis,
@@ -541,17 +646,17 @@ export function TechnicianWorkstation({
   disabled,
   onSimCommand,
 }: WorkstationProps) {
-  const [sampleId, setSampleId] = useState('GC-RW-041');
-  const [sealNumber, setSealNumber] = useState('SEAL-8841');
-  const [condLow, setCondLow] = useState('1413');
-  const [condHigh, setCondHigh] = useState('12880');
-  const [turbZero, setTurbZero] = useState('0.0');
-  const [turbSpan, setTurbSpan] = useState('20.0');
-  const [ph4, setPh4] = useState('4.00');
-  const [ph7, setPh7] = useState('7.00');
-  const [pumpIndex, setPumpIndex] = useState('72');
+  const [sampleId, setSampleId] = useState('');
+  const [sealNumber, setSealNumber] = useState('');
+  const [condLow, setCondLow] = useState('');
+  const [condHigh, setCondHigh] = useState('');
+  const [turbZero, setTurbZero] = useState('');
+  const [turbSpan, setTurbSpan] = useState('');
+  const [ph4, setPh4] = useState('');
+  const [ph7, setPh7] = useState('');
+  const [pumpIndex, setPumpIndex] = useState('50');
   const [doseLbs, setDoseLbs] = useState('');
-  const [chemical, setChemical] = useState('hypochlorite');
+  const [chemical, setChemical] = useState('alum');
 
   const water = simulation?.water;
   const cmd = (targetId: string, operation: string, params?: Record<string, unknown>) => {
@@ -618,7 +723,7 @@ export function TechnicianWorkstation({
       <div className="ws-subhead">01 / P&ID VALVE LINEUP & RESERVOIR BYPASS HYDRAULICS</div>
       <div className="ws-map-grid">
         {[xv101, xv202, xv305].map((v) => (
-          <div key={v.id} className="ws-map-zone">
+          <div key={v.id} className={`ws-map-zone ${v.open ? 'is-active' : ''}`}>
             <span>{v.id} · {v.lockedOut ? 'QC LOCKOUT' : 'ACTUATED VALVE'}</span>
             <b>{v.label}</b>
             <small>Position: <strong>{v.open ? 'OPEN' : 'CLOSED'}</strong></small>
@@ -633,11 +738,11 @@ export function TechnicianWorkstation({
           </div>
         ))}
 
-        <div className="ws-map-zone">
+        <div className={`ws-map-zone ${p204.running ? 'is-active' : ''}`}>
           <span>P-204 · {water.powered ? 'ENERGIZED' : 'AWAITING 52-WTP'}</span>
           <b>{p204.label}</b>
-          <small>Flow: {p204.flowGpm} GPM · Index {p204.actualRpm}/100</small>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <small>Flow: {p204.flowGpm} GPM · Speed Index {p204.actualRpm}/100 (Target 68–76)</small>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <input
               type="number"
               min="0"
@@ -658,7 +763,7 @@ export function TechnicianWorkstation({
                 })
               }
             >
-              RUN PUMP
+              SET SPEED
             </button>
             <button
               type="button"
@@ -666,7 +771,7 @@ export function TechnicianWorkstation({
               disabled={disabled || !p204.running}
               onClick={() => cmd('P-204', 'PROVE_BYPASS_FLOW')}
             >
-              PROVE BAND (68–76)
+              PROVE FLOW BAND
             </button>
           </div>
         </div>
@@ -677,26 +782,26 @@ export function TechnicianWorkstation({
       <div className="ws-operation-step">
         <div className="ws-lab-controls three">
           <label>
-            Sample ID & Tamper Seal
+            Sample ID & Tamper Seal (≥4 chars)
             <div style={{ display: 'flex', gap: 6 }}>
-              <input value={sampleId} onChange={(e) => setSampleId(e.target.value)} disabled={disabled} />
-              <input value={sealNumber} onChange={(e) => setSealNumber(e.target.value)} disabled={disabled} />
+              <input placeholder="e.g. GC-RW-041" value={sampleId} onChange={(e) => setSampleId(e.target.value)} disabled={disabled} />
+              <input placeholder="e.g. SEAL-8841" value={sealNumber} onChange={(e) => setSealNumber(e.target.value)} disabled={disabled} />
             </div>
           </label>
           <label>
-            Conductivity Cal (1413 / 12880 µS)
+            Conductivity Standards (1413 / 12880 µS)
             <div style={{ display: 'flex', gap: 6 }}>
-              <input value={condLow} onChange={(e) => setCondLow(e.target.value)} disabled={disabled} />
-              <input value={condHigh} onChange={(e) => setCondHigh(e.target.value)} disabled={disabled} />
+              <input placeholder="1413" value={condLow} onChange={(e) => setCondLow(e.target.value)} disabled={disabled} />
+              <input placeholder="12880" value={condHigh} onChange={(e) => setCondHigh(e.target.value)} disabled={disabled} />
             </div>
           </label>
           <label>
-            Turbidity (0 / 20) & pH (4.0 / 7.0)
+            Turbidity (0.0 / 20.0) & pH (4.00 / 7.00)
             <div style={{ display: 'flex', gap: 4 }}>
-              <input value={turbZero} onChange={(e) => setTurbZero(e.target.value)} style={{ width: 48 }} disabled={disabled} />
-              <input value={turbSpan} onChange={(e) => setTurbSpan(e.target.value)} style={{ width: 48 }} disabled={disabled} />
-              <input value={ph4} onChange={(e) => setPh4(e.target.value)} style={{ width: 48 }} disabled={disabled} />
-              <input value={ph7} onChange={(e) => setPh7(e.target.value)} style={{ width: 48 }} disabled={disabled} />
+              <input placeholder="0.0" value={turbZero} onChange={(e) => setTurbZero(e.target.value)} style={{ width: 52 }} disabled={disabled} />
+              <input placeholder="20.0" value={turbSpan} onChange={(e) => setTurbSpan(e.target.value)} style={{ width: 52 }} disabled={disabled} />
+              <input placeholder="4.00" value={ph4} onChange={(e) => setPh4(e.target.value)} style={{ width: 52 }} disabled={disabled} />
+              <input placeholder="7.00" value={ph7} onChange={(e) => setPh7(e.target.value)} style={{ width: 52 }} disabled={disabled} />
             </div>
           </label>
         </div>
@@ -739,19 +844,19 @@ export function TechnicianWorkstation({
       </div>
 
       {/* STEP 03: DISINFECTION BATCH & POST-TREATMENT QC ASSAYS */}
-      <div className="ws-subhead">03 / SODIUM HYPOCHLORITE BATCH DOSING & INDEPENDENT QC RELEASE</div>
+      <div className="ws-subhead">03 / DISINFECTION BATCH CALCULATION & INDEPENDENT QC RELEASE</div>
       <div className="ws-operation-step">
         <p style={{ margin: 0, fontSize: '0.8rem', color: '#9cb0bc' }}>
-          Batch formula: <strong>2.5 MG clearwell × 8.34 lb/gal × 12.0 mg/L = 250.2 lb active Cl2</strong> ÷ <strong>0.12</strong> (12% NaOCl stock).
+          Clearwell volume: <strong>2.5 MG</strong> · Target dose: <strong>12.0 mg/L</strong> · Water density factor: <strong>8.34 lb/gal</strong> · Stock concentration: <strong>12% (0.12)</strong>. Compute required stock mass (lb).
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <select value={chemical} onChange={(e) => setChemical(e.target.value)} disabled={disabled}>
-            <option value="hypochlorite">12% Sodium Hypochlorite (LOT H-12)</option>
             <option value="alum">Aluminum Sulfate Coagulant</option>
+            <option value="hypochlorite">12% Sodium Hypochlorite (LOT H-12)</option>
           </select>
           <input
             type="number"
-            placeholder="Stock mass (lb)"
+            placeholder="Computed stock mass (lb)"
             value={doseLbs}
             onChange={(e) => setDoseLbs(e.target.value)}
             disabled={disabled}
@@ -817,7 +922,7 @@ export function TechnicianWorkstation({
 }
 
 // ============================================================================
-// 4. INCIDENT COMMANDER (STRATEGIST) WORKSTATION
+// 4. INCIDENT COMMANDER (STRATEGIST) — TACTICAL GIS & FIELD ACCOUNTABILITY
 // ============================================================================
 export function StrategistWorkstation({
   crisis,
@@ -1051,7 +1156,7 @@ export function StrategistWorkstation({
                 min="0"
                 value={medicalCount}
                 onChange={(e) => setMedicalCount(e.target.value)}
-                placeholder="18"
+                placeholder="Count"
                 disabled={disabled}
               />
             </label>
@@ -1062,7 +1167,7 @@ export function StrategistWorkstation({
                 min="0"
                 value={careCount}
                 onChange={(e) => setCareCount(e.target.value)}
-                placeholder="31"
+                placeholder="Count"
                 disabled={disabled}
               />
             </label>
@@ -1073,7 +1178,7 @@ export function StrategistWorkstation({
                 min="0"
                 value={shelterCount}
                 onChange={(e) => setShelterCount(e.target.value)}
-                placeholder="49"
+                placeholder="Total"
                 disabled={disabled}
               />
             </label>
