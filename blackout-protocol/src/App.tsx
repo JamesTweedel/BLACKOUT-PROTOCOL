@@ -525,10 +525,23 @@ function LobbyPage() {
       mission={room.mission}
       roomCode={room.roomCode}
       playerName={self.name}
+      roleId={self.roleId}
+      mode={room.mode}
+      players={room.players}
       connected={game.connected && self.connected}
-      actionPending={busyAction === 'rotate_tile'}
-      onRotate={(cellIndex) => void runAction('rotate_tile', { cellIndex })}
+      actionPending={busyAction === 'sim_command'}
+      actionError={actionError}
+      onSimCommand={(workstation, targetId, operation, params) =>
+        void runAction('sim_command', { workstation, targetId, operation, params })
+      }
       onLeave={() => {
+        if (game.connected && self.connected) void runAction('leave_room');
+        else {
+          game.clearSession();
+          setLocation('/');
+        }
+      }}
+    />;
         if (game.connected && self.connected) void runAction('leave_room');
         else {
           game.clearSession();
