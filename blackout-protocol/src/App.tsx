@@ -115,6 +115,24 @@ function useGetOperationConfig() {
   });
 }
 
+function useHealthCheck(options?: { query?: { refetchInterval?: number; retry?: boolean } }) {
+  return useQuery({
+    queryKey: ['healthz'],
+    queryFn: async () => {
+      const res = await fetch('/api/healthz');
+      if (!res.ok) throw new Error('Health check failed');
+      return res.json() as Promise<{
+        status: string;
+        lanIp?: string;
+        lanUrl?: string;
+        opsError?: string | null;
+      }>;
+    },
+    refetchInterval: options?.query?.refetchInterval ?? 10000,
+    retry: options?.query?.retry ?? false,
+  });
+}
+
 function useGame() {
   const value = useContext(GameContext);
   if (!value) throw new Error('Game context unavailable');
