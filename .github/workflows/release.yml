@@ -67,7 +67,8 @@ jobs:
           if (Test-Path "$clientDir\package.json") {
             pnpm --dir "$clientDir" install --no-frozen-lockfile
           }
-          pnpm --dir "$clientDir" add -D vite @vitejs/plugin-react tailwindcss @tailwindcss/vite @tailwindcss/typography tw-animate-css
+          pnpm --dir "$clientDir" add react react-dom @tanstack/react-query socket.io-client wouter lucide-react
+          pnpm --dir "$clientDir" add -D vite @vitejs/plugin-react tailwindcss @tailwindcss/vite @tailwindcss/typography tw-animate-css @types/react @types/react-dom
 
           $viteConfig = Join-Path $clientDir "vite.config.ts"
           if (-not (Test-Path $viteConfig)) {
