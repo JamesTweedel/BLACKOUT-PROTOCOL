@@ -1066,10 +1066,35 @@ export function StrategistWorkstation({
                 disabled={disabled}
               />
             </label>
-            <label>
               Total shelter intake log
               <input
                 type="number"
                 min="0"
                 value={shelterCount}
                 onChange={(e) => setShelterCount(
+                  value={shelterCount}
+                onChange={(e) => setShelterCount(e.target.value)}
+                placeholder="49"
+                disabled={disabled}
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            className="ws-primary-action"
+            disabled={disabled || !medicalCount || !careCount || !shelterCount}
+            onClick={() =>
+              cmd('EOC-MANIFEST', 'RECONCILE_EVACUATION', {
+                medicalCount: Number(medicalCount),
+                careCount: Number(careCount),
+                shelterCount: Number(shelterCount),
+              })
+            }
+          >
+            RECONCILE MANIFESTS & CLOSE EVACUATION ({cmdState.reconciledEvacuees}/49 AT SHELTER)
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
