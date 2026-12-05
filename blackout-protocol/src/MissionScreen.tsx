@@ -252,7 +252,7 @@ export default function MissionScreen({
                   </div>
                 ))}
               </div>
-              {players.length > 1 && (
+              {Array.isArray(players) && players.length > 1 && (
                 <div className="ws-crew-strip">
                   {players.map((p) => (
                     <div key={p.id} className="ws-crew-chip">
