@@ -67,7 +67,29 @@ jobs:
           if (Test-Path "$clientDir\package.json") {
             pnpm --dir "$clientDir" install --no-frozen-lockfile
           }
-          pnpm --dir "$clientDir" add -D vite @vitejs/plugin-react @tailwindcss/vite
+          pnpm --dir "$clientDir" add -D vite @vitejs/plugin-react tailwindcss @tailwindcss/vite @tailwindcss/typography tw-animate-css
+
+          $viteConfig = Join-Path $clientDir "vite.config.ts"
+          if (-not (Test-Path $viteConfig)) {
+            @'
+          import path from 'node:path';
+          import { fileURLToPath } from 'node:url';
+          import react from '@vitejs/plugin-react';
+          import tailwindcss from '@tailwindcss/vite';
+          import { defineConfig } from 'vite';
+
+          const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+          export default defineConfig({
+            plugins: [react(), tailwindcss()],
+            resolve: {
+              alias: {
+                '@': path.resolve(__dirname, 'src'),
+              },
+            },
+          });
+          '@ | Set-Content -Path $viteConfig -NoNewline
+          }
 
       - name: Compile server bundle
         shell: pwsh
@@ -86,7 +108,7 @@ jobs:
             Write-Error "vite.js was not found in $env:CLIENT_DIR\node_modules"
             exit 1
           }
-          node "$($viteBin.FullName)" build "$env:CLIENT_DIR" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
+          node "$($viteBin.FullName)" build "$env:CLIENT_DIR" --config "$env:CLIENT_DIR/vite.config.ts" --base=/ --outDir "$PWD/artifacts/blackout-protocol/dist" --emptyOutDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows EXE
