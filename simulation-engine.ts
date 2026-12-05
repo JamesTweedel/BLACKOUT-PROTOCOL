@@ -1233,45 +1233,49 @@ export function recomputeCrisisSummary(mission: MissionSnapshot): void {
 }
 
 // ============================================================================
-// COMPATIBILITY ADAPTERS FOR operations.ts
+// COMPATIBILITY ADAPTERS FOR operations.ts (HANDLES BOTH session AND simulation)
 // ============================================================================
-function buildWrapper(session: any): MissionSnapshot {
-  if (!session || typeof session !== 'object') {
-    return createInitialMission();
+function resolveMissionFromArg(arg: any): { mission: MissionSnapshot; isDirectSim: boolean } {
+  const fallback = createInitialMission();
+  if (!arg || typeof arg !== 'object') {
+    return { mission: fallback, isDirectSim: false };
   }
-  if (!session.simulation) {
-    session.simulation = createInitialMission().simulation;
-  }
-  if (!session.crisis) {
-    session.crisis = createInitialMission().crisis;
-  }
-  if (typeof session.simulation.tickCount !== 'number') {
-    session.simulation.tickCount = typeof session.tickCount === 'number' ? session.tickCount : 0;
-  }
-  return {
-    scenarioId: session.scenarioId ?? 'gulf_coast_cascade',
-    title: session.title ?? 'GULF COAST CASCADE',
-    briefing: session.briefing ?? '',
-    phase: session.phase ?? 'active',
-    remainingSeconds: typeof session.remainingSeconds === 'number' ? session.remainingSeconds : 1200,
-    score: typeof session.score === 'number' ? session.score : 1000,
-    tickCount: typeof session.tickCount === 'number' ? session.tickCount : session.simulation.tickCount,
-    crisis: session.crisis,
-    simulation: session.simulation,
-    events: Array.isArray(session.events) ? session.events : [],
-  };
-}
 
-function syncBack(session: any, wrapper: MissionSnapshot): void {
-  if (!session || typeof session !== 'object') return;
-  session.crisis = wrapper.crisis;
-  session.phase = wrapper.phase;
-  session.score = wrapper.score;
-  session.events = wrapper.events;
-  session.tickCount = wrapper.tickCount ?? wrapper.simulation?.tickCount ?? 0;
-  if (typeof wrapper.remainingSeconds === 'number') {
-    session.remainingSeconds = wrapper.remainingSeconds;
+  // Case B: operations.ts passed `session.simulation` directly (has .power / .water / .cyber)
+  if (arg.power && arg.water && arg.cyber && !arg.simulation) {
+    if (typeof arg.tickCount !== 'number') arg.tickCount = 0;
+    const mission: MissionSnapshot = {
+      scenarioId: 'gulf_coast_cascade',
+      title: 'GULF COAST CASCADE',
+      briefing: '',
+      phase: 'active',
+      remainingSeconds: 1200,
+      score: 1000,
+      tickCount: arg.tickCount,
+      crisis: fallback.crisis,
+      simulation: arg as SimulationState,
+      events: [],
+    };
+    return { mission, isDirectSim: true };
   }
+
+  // Case A: operations.ts passed `session` (has .simulation and .crisis)
+  if (!arg.simulation || typeof arg.simulation !== 'object') {
+    arg.simulation = fallback.simulation;
+  }
+  if (!arg.crisis || typeof arg.crisis !== 'object') {
+    arg.crisis = fallback.crisis;
+  }
+  if (!Array.isArray(arg.events)) {
+    arg.events = [];
+  }
+  if (typeof arg.simulation.tickCount !== 'number') {
+    arg.simulation.tickCount = typeof arg.tickCount === 'number' ? arg.tickCount : 0;
+  }
+  if (typeof arg.tickCount !== 'number') {
+    arg.tickCount = arg.simulation.tickCount;
+  }
+  return { mission: arg as MissionSnapshot, isDirectSim: false };
 }
 
 export function createInitialSimulationState(): SimulationState {
@@ -1279,28 +1283,24 @@ export function createInitialSimulationState(): SimulationState {
 }
 
 export function executeSimOperation(
-  session: any,
+  target: any,
   workstation: RoleId,
   targetId: string,
   operation: string,
   params: Record<string, unknown> = {},
 ): CommandResult {
-  const wrapper = buildWrapper(session);
-  const result = applySimulationCommand(wrapper, workstation, targetId, operation, params);
-  syncBack(session, wrapper);
-  return result;
+  const { mission } = resolveMissionFromArg(target);
+  return applySimulationCommand(mission, workstation, targetId, operation, params);
 }
 
-export function tickSimulation(session: any): void {
-  if (!session || typeof session !== 'object') return;
-  const wrapper = buildWrapper(session);
-  advanceSimulationTick(wrapper);
-  syncBack(session, wrapper);
+export function tickSimulation(target: any): void {
+  if (!target || typeof target !== 'object') return;
+  const { mission } = resolveMissionFromArg(target);
+  advanceSimulationTick(mission);
 }
 
-export function syncCrisisFromSimulation(session: any): void {
-  if (!session || typeof session !== 'object') return;
-  const wrapper = buildWrapper(session);
-  recomputeCrisisSummary(wrapper);
-  syncBack(session, wrapper);
+export function syncCrisisFromSimulation(target: any): void {
+  if (!target || typeof target !== 'object') return;
+  const { mission } = resolveMissionFromArg(target);
+  recomputeCrisisSummary(mission);
 }
