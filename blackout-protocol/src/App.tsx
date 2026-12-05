@@ -492,7 +492,7 @@ function LobbyPage() {
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
-  const runAction = async (event: 'select_role' | 'start_operation' | 'rotate_tile' | 'leave_room', extra: Record<string, unknown> = {}) => {
+  const runAction = async (event: 'select_role' | 'start_operation' | 'sim_command' | 'leave_room', extra: Record<string, unknown> = {}) => {
     if (!room) return;
     setActionError('');
     setBusyAction(event);
