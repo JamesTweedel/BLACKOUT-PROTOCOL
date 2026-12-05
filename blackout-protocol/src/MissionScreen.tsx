@@ -1,53 +1,106 @@
-import type { CSSProperties } from 'react';
-import type { MissionSnapshot } from './mission-types';
-import { Activity, ArrowLeft, Check, LockKeyhole, Radio, RotateCw, ShieldAlert, Zap } from 'lucide-react';
+import { useState } from 'react';
+import {
+  HackerWorkstation,
+  EngineerWorkstation,
+  StrategistWorkstation,
+  TechnicianWorkstation,
+} from './SpecialistWorkstations';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Clock,
+  Radio,
+  ShieldAlert,
+  Terminal,
+  Zap,
+} from 'lucide-react';
 import './mission-screen.css';
 
+type RoleId = 'hacker' | 'engineer' | 'strategist' | 'technician';
+
 type MissionScreenProps = {
-  mission: MissionSnapshot;
+  mission: any;
   roomCode: string;
   playerName: string;
+  roleId: RoleId | null;
+  mode: 'multiplayer' | 'solo';
+  players: Array<{ id: string; name: string; roleId: RoleId | null; connected: boolean }>;
   connected: boolean;
   actionPending: boolean;
-  onRotate: (cellIndex: number) => void;
+  actionError?: string;
+  onSimCommand: (
+    workstation: RoleId,
+    targetId: string,
+    operation: string,
+    params?: Record<string, unknown>,
+  ) => void;
   onLeave: () => void;
 };
 
-type MissionCell = MissionSnapshot['cells'][number];
+const ROLE_LABELS: Record<RoleId, string> = {
+  hacker: 'Cybersecurity Analyst',
+  engineer: 'Power Systems Engineer',
+  technician: 'Water Quality Technician',
+  strategist: 'Incident Commander',
+};
 
-function CellGlyph({ cell }: { cell: MissionCell }) {
-  if (cell.kind === 'source') {
-    return <span className="mission-source-core"><Zap size={20} strokeWidth={2.2} /></span>;
-  }
-  if (cell.kind === 'line') {
-    return <span className="mission-conduit mission-conduit-line" style={{ transform: `rotate(${cell.rotation * 90}deg)` }} aria-hidden="true" />;
-  }
-  if (cell.kind === 'endpoint') {
-    return <span className="mission-conduit mission-conduit-endpoint" style={{ transform: `rotate(${cell.rotation * 90}deg)` }} aria-hidden="true" />;
-  }
-  return <span className="mission-empty-mark" aria-hidden="true" />;
+function formatClock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
 export default function MissionScreen({
   mission,
   roomCode,
   playerName,
+  roleId,
+  mode,
+  players,
   connected,
   actionPending,
-  onRotate,
+  actionError,
+  onSimCommand,
   onLeave,
 }: MissionScreenProps) {
-  const targetsPowered = mission.targets.filter((target) => target.energized).length;
-  const rotationDisabled = !connected || actionPending || mission.phase === 'complete';
-  const unavailableReason = !connected
-    ? 'Connection lost — rotations are unavailable'
-    : actionPending
-      ? 'Rotation request in progress'
-      : mission.phase === 'complete'
-        ? 'Operation complete — controls locked'
-        : '';
-  const cells = Array.from({ length: mission.gridSize * mission.gridSize }, (_, index) => mission.cells.find((cell) => cell.index === index));
-  const targetsByCell = new Map(mission.targets.map((target) => [target.cellIndex, target]));
+  const [soloActiveRole, setSoloActiveRole] = useState<RoleId>(roleId ?? 'engineer');
+  const activeRole: RoleId = mode === 'solo' ? soloActiveRole : (roleId ?? 'engineer');
+
+  const crisis = mission?.crisis;
+  const simulation = mission?.simulation;
+  const disabled = !connected || actionPending || mission?.phase === 'complete';
+
+  const objectives = [
+    {
+      id: 'power',
+      label: 'Microgrid & Hospital Power',
+      done: Boolean(crisis?.hospitalPowered),
+      detail: crisis?.gridStatus?.toUpperCase() ?? 'UNSTABLE',
+    },
+    {
+      id: 'water',
+      label: 'Potable Water & Bypass',
+      done: crisis?.waterStatus === 'safe',
+      detail: crisis?.waterStatus?.toUpperCase() ?? 'CONTAMINATED',
+    },
+    {
+      id: 'comms',
+      label: 'Telemetry & AES-256 Comms',
+      done: crisis?.commsStatus === 'restored',
+      detail: crisis?.commsStatus?.toUpperCase() ?? 'COMPROMISED',
+    },
+    {
+      id: 'evac',
+      label: 'Priority Sector Evacuation',
+      done: crisis?.evacuationStatus === 'complete',
+      detail: crisis?.evacuationStatus?.toUpperCase() ?? 'NOT_STARTED',
+    },
+  ];
+
+  const completedCount = objectives.filter((o) => o.done).length;
 
   return (
     <main className="command-shell mission-shell">
@@ -58,177 +111,164 @@ export default function MissionScreen({
             <div className="brand-mark"><Zap size={16} strokeWidth={2.2} /></div>
             <div>
               <div className="brand-name">BLACKOUT PROTOCOL</div>
-              <div className="brand-sub">CIVIL RESPONSE NETWORK</div>
+              <div className="brand-sub">CIVIL RESPONSE NETWORK // LIVE SIMULATION</div>
             </div>
           </div>
-          <div className="mission-link-status" data-testid="status-mission-connection" data-connected={connected}>
+
+          <div className="mission-link-status" data-connected={connected}>
             <i aria-hidden="true" />
             {connected ? 'FIELD LINK STABLE' : 'FIELD LINK LOST'}
           </div>
-          <button type="button" className="secondary-button mission-leave-button" data-testid="button-leave-mission" onClick={onLeave}>
+
+          <button type="button" className="secondary-button mission-leave-button" onClick={onLeave}>
             <ArrowLeft size={13} />Leave operation
           </button>
         </header>
 
         <section className="mission-heading">
           <div className="mission-heading-copy">
-            <div className="eyebrow">Active operation / District response</div>
-            <h1 data-testid="text-mission-title">{mission.title}</h1>
-            <p className="mission-briefing" data-testid="text-mission-briefing">{mission.briefing}</p>
+            <div className="eyebrow">Active crisis / {mission?.scenarioId?.replace(/_/g, ' ').toUpperCase() || 'DISTRICT RESPONSE'}</div>
+            <h1>{ROLE_LABELS[activeRole]} Workstation</h1>
+            <p className="mission-briefing">{mission?.briefing}</p>
           </div>
-          <div className={`mission-phase-stamp ${mission.phase === 'complete' ? 'is-complete' : ''}`} data-testid="status-mission-phase">
-            {mission.phase === 'complete' ? <Check size={15} /> : <Activity size={15} />}
-            <span>{mission.phase === 'complete' ? 'Operation complete' : 'Grid restoration active'}</span>
+
+          <div className={`mission-phase-stamp ${mission?.phase === 'complete' ? 'is-complete' : ''}`}>
+            {mission?.phase === 'complete' ? <Check size={15} /> : <Clock size={15} />}
+            <span>
+              {mission?.phase === 'complete'
+                ? `SECURED · SCORE ${mission?.score ?? 1000}`
+                : `WINDOW ${formatClock(mission?.remainingSeconds ?? 0)}`}
+            </span>
           </div>
         </section>
 
         <div className="mission-identity-strip">
           <div className="mission-identity-item">
             <span className="mission-micro-label">Command channel</span>
-            <strong data-testid="text-mission-room-code">{roomCode}</strong>
+            <strong>{roomCode}</strong>
           </div>
           <div className="mission-identity-item">
-            <span className="mission-micro-label">Operator</span>
-            <strong data-testid="text-mission-player-name">{playerName}</strong>
+            <span className="mission-micro-label">Operator / Console</span>
+            <strong>{playerName} · {ROLE_LABELS[activeRole]}</strong>
           </div>
-          <div className="mission-identity-item mission-live-item">
-            <span className="mission-micro-label">Telemetry</span>
-            <strong><Radio size={13} /> {connected ? 'Receiving' : 'Interrupted'}</strong>
+          <div className="mission-identity-item">
+            <span className="mission-micro-label">Objectives secured</span>
+            <strong><Radio size={13} /> {completedCount} / 4</strong>
           </div>
         </div>
 
-        <div className="mission-workspace">
-          <section className="mission-board-panel" aria-labelledby="grid-title">
-            <div className="mission-panel-heading">
-              <div>
-                <div className="eyebrow">Infrastructure map / Live state</div>
-                <h2 id="grid-title">Restore the grid</h2>
-              </div>
-              <div className="mission-grid-index" data-testid="text-mission-grid-size">
-                {mission.gridSize} <span>×</span> {mission.gridSize}
-              </div>
-            </div>
-
-            <div className="mission-board-wrap" style={{ '--mission-grid-size': mission.gridSize } as CSSProperties}>
-              <div className="mission-axis mission-axis-top" aria-hidden="true">
-                {Array.from({ length: mission.gridSize }, (_, index) => <span key={index}>{String(index + 1).padStart(2, '0')}</span>)}
-              </div>
-              <div
-                className="mission-board"
-                role="group"
-                aria-label="Grid restoration board. Select a line or endpoint tile to rotate it."
+        {mode === 'solo' && (
+          <div className="ws-role-switcher" role="tablist" aria-label="Solo specialist console switcher">
+            {(['hacker', 'engineer', 'technician', 'strategist'] as RoleId[]).map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="tab"
+                aria-selected={activeRole === r}
+                className={`ws-role-tab ${activeRole === r ? 'is-active' : ''}`}
+                onClick={() => setSoloActiveRole(r)}
               >
-                {cells.slice(0, mission.gridSize * mission.gridSize).map((cell, index) => {
-                  const currentCell: MissionCell = cell ?? {
-                    index,
-                    kind: 'empty',
-                    rotation: 0,
-                    powered: false,
-                  };
-                  const target = targetsByCell.get(index);
-                  const canRotate = (currentCell.kind === 'line' || currentCell.kind === 'endpoint') && !rotationDisabled;
-                  const accessibleLabel = currentCell.label
-                    || target?.label
-                    || (currentCell.kind === 'source' ? 'Power source' : currentCell.kind === 'empty' ? 'Unoccupied grid cell' : `${currentCell.kind} tile`);
-                  const cellClass = [
-                    'mission-cell',
-                    `kind-${currentCell.kind}`,
-                    currentCell.powered ? 'is-powered' : '',
-                    target ? 'has-target' : '',
-                  ].filter(Boolean).join(' ');
+                <Terminal size={13} />
+                {ROLE_LABELS[r]}
+              </button>
+            ))}
+          </div>
+        )}
 
-                  if (currentCell.kind === 'line' || currentCell.kind === 'endpoint') {
-                    return (
-                      <button
-                        key={index}
-                        type="button"
-                        className={cellClass}
-                        data-testid={`button-rotate-cell-${currentCell.index}`}
-                        data-cell-kind={currentCell.kind}
-                        data-powered={currentCell.powered}
-                        data-rotation={currentCell.rotation}
-                        aria-label={`${accessibleLabel}, ${currentCell.powered ? 'powered' : 'not powered'}, orientation ${currentCell.rotation} degrees${rotationDisabled ? `, ${unavailableReason}` : ', rotate clockwise'}`}
-                        aria-disabled={!canRotate}
-                        disabled={!canRotate}
-                        onClick={() => onRotate(currentCell.index)}
-                      >
-                        <span className="mission-cell-number">{String(index + 1).padStart(2, '0')}</span>
-                        <CellGlyph cell={currentCell} />
-                        <span className="mission-tile-label">{currentCell.label || (currentCell.kind === 'line' ? 'LINE' : 'END')}</span>
-                        {currentCell.powered && <span className="mission-powered-indicator" aria-label="Powered" />}
-                        <span className="mission-rotate-cue" aria-hidden="true"><RotateCw size={12} /></span>
-                      </button>
-                    );
-                  }
+        {actionError && (
+          <div className="ws-error-banner" role="alert">
+            <AlertTriangle size={15} />
+            <span>{actionError}</span>
+          </div>
+        )}
 
-                  return (
-                    <div
-                      key={index}
-                      className={cellClass}
-                      data-testid={`cell-grid-${currentCell.index}`}
-                      data-cell-kind={currentCell.kind}
-                      data-powered={currentCell.powered}
-                      role="img"
-                      aria-label={`${accessibleLabel}${currentCell.powered ? ', powered' : ''}${target ? `, target ${target.energized ? 'energized' : 'not energized'}` : ''}`}
-                    >
-                      <span className="mission-cell-number">{String(index + 1).padStart(2, '0')}</span>
-                      <CellGlyph cell={currentCell} />
-                      {target && <span className="mission-tile-label">{target.label}</span>}
-                      {currentCell.powered && <span className="mission-powered-indicator" aria-label="Powered" />}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="mission-axis mission-axis-bottom" aria-hidden="true">
-                {Array.from({ length: mission.gridSize }, (_, index) => <span key={index}>{String.fromCharCode(65 + index)}</span>)}
-              </div>
-            </div>
+        <div className="mission-workspace">
+          <div className="mission-workstation-host">
+            {activeRole === 'hacker' && (
+              <HackerWorkstation
+                crisis={crisis}
+                simulation={simulation}
+                disabled={disabled}
+                onSimCommand={onSimCommand}
+              />
+            )}
+            {activeRole === 'engineer' && (
+              <EngineerWorkstation
+                crisis={crisis}
+                simulation={simulation}
+                disabled={disabled}
+                onSimCommand={onSimCommand}
+              />
+            )}
+            {activeRole === 'technician' && (
+              <TechnicianWorkstation
+                crisis={crisis}
+                simulation={simulation}
+                disabled={disabled}
+                onSimCommand={onSimCommand}
+              />
+            )}
+            {activeRole === 'strategist' && (
+              <StrategistWorkstation
+                crisis={crisis}
+                simulation={simulation}
+                disabled={disabled}
+                onSimCommand={onSimCommand}
+              />
+            )}
+          </div>
 
-            <div className={`mission-action-note ${unavailableReason ? 'is-muted' : ''}`} data-testid="status-rotation-guidance" aria-live="polite">
-              {unavailableReason
-                ? <><LockKeyhole size={14} />{unavailableReason}</>
-                : <><RotateCw size={14} />Select a line or endpoint to request a clockwise rotation.</>}
-            </div>
-          </section>
-
-          <aside className="mission-intel-column" aria-label="Operation telemetry">
+          <aside className="mission-intel-column" aria-label="Cross-domain telemetry">
             <section className="mission-telemetry-panel">
-              <div className="mission-panel-kicker"><Activity size={14} /> Operation telemetry</div>
+              <div className="mission-panel-kicker"><Activity size={14} /> Cross-domain status</div>
               <div className="mission-metric-row">
-                <span>Rotations logged</span>
-                <strong data-testid="text-mission-moves">{mission.moves}</strong>
+                <span>Hospital backup fuel</span>
+                <strong>{crisis?.hospitalFuelHours?.toFixed(1) ?? '6.0'} hrs</strong>
               </div>
               <div className="mission-metric-row">
-                <span>Critical targets</span>
-                <strong data-testid="text-mission-target-count">{targetsPowered}<small> / {mission.targets.length}</small></strong>
+                <span>Surge flood stage</span>
+                <strong>{crisis?.floodLevel?.toFixed(2) ?? '3.10'} ft</strong>
               </div>
-              <div className="mission-target-list" data-testid="list-mission-targets">
-                {mission.targets.map((target, index) => (
-                  <div className={`mission-target-row ${target.energized ? 'is-energized' : ''}`} key={target.id} data-testid={`status-target-${target.id}`} data-energized={target.energized}>
-                    <span className="mission-target-index">{String(index + 1).padStart(2, '0')}</span>
-                    <span className="mission-target-name">{target.label}</span>
+              <div className="mission-target-list">
+                {objectives.map((obj, idx) => (
+                  <div className={`mission-target-row ${obj.done ? 'is-energized' : ''}`} key={obj.id}>
+                    <span className="mission-target-index">{String(idx + 1).padStart(2, '0')}</span>
+                    <span className="mission-target-name">{obj.label}</span>
                     <span className="mission-target-state">
-                      {target.energized ? <><Check size={12} /> ONLINE</> : 'OFFLINE'}
+                      {obj.done ? <><Check size={12} /> SECURED</> : obj.detail}
                     </span>
                   </div>
                 ))}
-                {mission.targets.length === 0 && <div className="mission-no-targets" data-testid="status-no-mission-targets">No critical targets reported.</div>}
               </div>
             </section>
 
             <section className="mission-legend-panel">
-              <div className="mission-panel-kicker"><ShieldAlert size={14} /> Grid key</div>
-              <div className="mission-legend-item"><i className="legend-source" /> Power source</div>
-              <div className="mission-legend-item"><i className="legend-line" /> Conduit tile</div>
-              <div className="mission-legend-item"><i className="legend-powered" /> Energized route</div>
-              {actionPending && <div className="mission-pending" data-testid="status-action-pending"><span />Submitting rotation request</div>}
+              <div className="mission-panel-kicker"><ShieldAlert size={14} /> Live incident log</div>
+              <div className="ws-event-feed">
+                {(mission?.events ?? []).slice(0, 8).map((ev: any) => (
+                  <div key={ev.id} className={`ws-event-item level-${ev.level}`}>
+                    <span className="ws-event-time">{ev.time}</span>
+                    <span className="ws-event-msg">{ev.message}</span>
+                  </div>
+                ))}
+              </div>
+              {players.length > 1 && (
+                <div className="ws-crew-strip">
+                  {players.map((p) => (
+                    <div key={p.id} className="ws-crew-chip">
+                      <span>{p.name}</span>
+                      <small>{p.roleId ? ROLE_LABELS[p.roleId] : 'Unassigned'}</small>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </aside>
         </div>
 
         <footer className="mission-footer">
-          <span>BLACKOUT PROTOCOL <i /> FIELD COMMAND / {roomCode}</span>
-          <span>Orientation and power state synchronized from command server</span>
+          <span>BLACKOUT PROTOCOL // FIELD COMMAND / {roomCode}</span>
+          <span>Real-time multi-domain telemetry synchronized at 1 Hz</span>
         </footer>
       </div>
     </main>
