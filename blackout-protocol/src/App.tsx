@@ -261,7 +261,7 @@ function GameProvider({ children }: { children: ReactNode }) {
     });
   }, [socket, setLocation]);
 
-  const emitRoomAction = useCallback((event: 'select_role' | 'start_operation' | 'rotate_tile' | 'leave_room', payload: Record<string, unknown>) => {
+  const emitRoomAction = useCallback((event: 'select_role' | 'start_operation' | 'sim_command' | 'leave_room', payload: Record<string, unknown>) => {
     return new Promise<RoomState | null>((resolve, reject) => {
       if (!socket || !connectedRef.current) {
         reject(new Error('Connection lost. Your selection will be available when reconnected.'));
